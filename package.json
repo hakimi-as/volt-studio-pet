@@ -1,0 +1,58 @@
+{
+  "name": "volt-studio-pet",
+  "version": "1.1.0",
+  "description": "Volt dragon desktop companion",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/",
+    "smoke": "electron . --smoke",
+    "package": "npx --yes @electron/packager . Volt --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/test --ignore=^/dist --ignore=^/art-source --ignore=^/docs --ignore=^/tools --asar.unpack=**/*.node",
+    "icon": "node tools/make-icon.js",
+    "dist": "node tools/make-icon.js && electron-builder --win nsis --x64",
+    "dist:staging": "node tools/make-icon.js && electron-builder --win nsis --x64 --config.directories.output=dist-staging"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  },
+  "build": {
+    "appId": "studio.volt.desktop-pet",
+    "productName": "Volt",
+    "copyright": "Volt desktop pet",
+    "directories": {
+      "output": "dist/installer",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "assets/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Volt",
+      "runAfterFinish": true,
+      "artifactName": "Volt-Setup-${version}.exe",
+      "uninstallDisplayName": "Volt desktop pet"
+    },
+    "electronLanguages": [
+      "en-US"
+    ]
+  }
+}

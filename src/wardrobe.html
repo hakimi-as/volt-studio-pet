@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Volt wardrobe</title>
+<style>
+  :root { --bg:#14112b; --panel:#1f1a42; --line:#372e80; --ink:#e9e6ff; --dim:#a99aff; --hot:#27f4dd; --warn:#ff90af; --gold:#ffe431; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:12px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; letter-spacing:.04em; }
+  .xp { flex:1; min-width:120px; height:8px; background:var(--panel); border-radius:4px; overflow:hidden; }
+  .xp > i { display:block; height:100%; background:var(--hot); }
+  .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; }
+  .seg button.on { background:var(--line); border-color:var(--hot); }
+  main { display:grid; grid-template-columns: 360px 1fr; gap:18px; padding:16px 18px; }
+  .stage { background: radial-gradient(circle at 50% 70%, #29205a, #0b0a22); border:1px solid var(--line); border-radius:10px;
+           height:340px; display:grid; place-items:center; }
+  canvas { image-rendering: pixelated; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+  .forms { display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; }
+  .forms button { text-align:left; padding:8px 10px; }
+  .forms button small { display:block; color:var(--dim); }
+  .forms button.on { outline:2px solid var(--hot); }
+  button, select { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button:hover:not(:disabled) { border-color:var(--hot); cursor:pointer; }
+  button:disabled, option:disabled { opacity:.45; }
+  select { min-width:150px; }
+  .slots { display:grid; grid-template-columns: 70px 1fr auto auto; gap:8px 10px; align-items:center; }
+  .slots label { color:var(--dim); }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:18px 0 8px; }
+  #status { min-height:20px; color:var(--hot); }
+  #status.err { color:var(--warn); }
+  #desc, .note { color:var(--dim); margin:6px 0 0; }
+  .keeps { display:grid; grid-template-columns: repeat(2, 1fr); gap:6px 14px; }
+  .keeps div { font-size:13px; } .keeps b { color:var(--gold); }
+  input[type=range] { width:120px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Volt</h1>
+  <div class="seg" id="targets"><button id="tMain">Volt</button><button id="tBuddy">Friend</button></div>
+  <span id="lvl"></span>
+  <div class="xp"><i id="bar"></i></div>
+  <label><input type="checkbox" id="sandbox"> Sandbox: unlock every look</label>
+</header>
+<main>
+  <section>
+    <div class="stage"><canvas id="preview" width="320" height="320"></canvas></div>
+    <div class="row">
+      <select id="action" aria-label="Action"></select>
+      <button id="playOnPet">Play on desktop</button>
+    </div>
+    <h2>Photo mode</h2>
+    <div class="row">
+      <label><input type="checkbox" id="freeze"> Freeze</label>
+      <input type="range" id="frame" min="0" max="7" value="0" aria-label="Frame"> <span id="frameNo">0</span>
+      <label><input type="checkbox" id="flip"> Mirror</label>
+      <select id="scale" aria-label="Export size" style="min-width:70px"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select>
+    </div>
+    <div class="row"><button id="png">Save photo (PNG)</button><button id="gif">Save animation (GIF)</button></div>
+    <p id="desc"></p>
+  </section>
+  <section>
+    <h2>Form</h2>
+    <div class="forms" id="forms"></div>
+    <h2>Outfit <span class="note" id="itemNote"></span></h2>
+    <div class="slots" id="slots"></div>
+    <div class="row">
+      <label for="dye">Dye</label><select id="dye"></select>
+    </div>
+    <div class="row">
+      <button id="load">Load look…</button><button id="save">Save look…</button>
+      <button id="signature">Signature</button><button id="clear">Clear</button><button id="shuffle">Shuffle</button>
+      <button id="undoDaily" hidden>Undo today's outfit</button>
+    </div>
+    <div id="status" role="status"></div>
+    <h2>Keepsakes</h2>
+    <div class="keeps" id="keeps"></div>
+    <p class="note">Each adult earns its keepsake after 1500 XP of care in that form. Any form, Zenith included, can then wear it.</p>
+  </section>
+</main>
+<script src="../assets/engine/VoltEngine.js"></script>
+<script src="wardrobe.js"></script>
+</body>
+</html>

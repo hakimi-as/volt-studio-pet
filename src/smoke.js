@@ -1,0 +1,449 @@
+'use strict';
+// End-to-end smoke test inside real Electron: `npm run smoke`. Prints PASS/FAIL lines, exits 0 on success.
+const fs = require('fs');
+const path = require('path');
+const { screen } = require('electron');
+const { spawn } = require('child_process');
+const C = require('./config');
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+function check(name, ok, detail = '') {
+  results.push(ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? '  ' + detail : ''}`);
+}
+async function until(fn, ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await fn()) return true; await wait(50); }
+  return false;
+}
+const labels = (menu) => menu.items.map((i) => i.label);
+/** VOLT_CAPTURE=<dir>: save screenshots of windows for a human to look at. */
+async function capture(win, name) {
+  const dir = process.env.VOLT_CAPTURE;
+  if (dir && win && !win.isDestroyed()) fs.writeFileSync(path.join(dir, name + '.png'), (await win.webContents.capturePage()).toPNG());
+}
+
+async function run(x) {
+  const { app, brain, progress } = x;
+  try {
+    await until(() => x.pet && x.pet.isVisible());
+    await wait(800);
+    const st = await x.pet.webContents.executeJavaScript('window.__volt.stats()');
+    check('renderer runs VoltEngine in a sandbox', st.engine === 'object' && st.actions === 72 && st.opaque > 500, JSON.stringify({ engine: st.engine, opaque: st.opaque }));
+    check('nearest-neighbour canvas at the chosen size', !st.smoothing && st.canvas[0] === C.FRAME * x.state().zoom, `canvas ${st.canvas}`);
+    check('preload exposes no Node', await x.pet.webContents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined"'));
+
+    const s = x.state(), d = x.displayFor(brain.x, brain.y), wa = d.workArea, r = x.pet.getBounds();
+    check('window flags', x.pet.isAlwaysOnTop() && !x.pet.isFocusable() && x.pet.isVisible());
+    check('window size = 160 * zoom device px', Math.abs(r.width - Math.ceil(C.FRAME * s.px)) <= 1, `${r.width}x${r.height} px=${s.px}`);
+    check('feet on the work-area floor', brain.y === wa.y + wa.height && Math.abs(r.y + C.ANCHOR[1] * s.px - brain.y) <= 1, `y=${brain.y} floor=${wa.y + wa.height}`);
+    check('inside the work area horizontally', r.x >= d.bounds.x - C.FRAME * s.px && r.x + r.width <= d.bounds.x + d.bounds.width + C.FRAME * s.px);
+
+    const opaque = await x.pet.webContents.executeJavaScript(`(() => { for (let y = 60; y < 140; y++) for (let x = 40; x < 120; x++) if (window.__volt.hitAt(x, y)) return [x, y]; return null; })()`);
+    const corner = await x.pet.webContents.executeJavaScript('window.__volt.hitAt(1, 1)');
+    check('hit test: opaque catches, transparent passes', !!opaque && !corner, `opaque at ${opaque}`);
+
+    // timing: a one-shot runs through frame 7
+    brain.preview('celebrate');
+    const seen = new Set();
+    await until(() => { if (brain.anim === 'celebrate') seen.add(brain.frame); return brain.anim !== 'celebrate'; }, 3000);
+    check('one-shot plays through frame 7 in real time', seen.has(7) && seen.size >= 6, [...seen].join(','));
+
+    // drag: hold to pick up, release to fall
+    x.onPress();
+    await until(() => brain.mode === 'drag', 1000);
+    check('hold picks him up (drag overrides autonomy)', brain.mode === 'drag' && ['picked_up', 'drag'].includes(brain.anim));
+    brain.y -= 200;
+    x.onRelease();
+    check('release falls under gravity', brain.mode === 'fall');
+    await until(() => brain.mode === 'ground', 4000);
+    check('lands back on the floor', brain.mode === 'ground' && brain.y === wa.y + wa.height && brain.log.includes('bounce'));
+
+    // menus and recovery
+    const tray = labels(x.trayMenu());
+    const need = ['Show Volt', 'Wardrobe…', 'Size', 'Pause', 'Reduced motion', 'Click-through', 'Reset position', 'Quit'];
+    check('tray menu has recovery items', need.every((n) => tray.includes(n)), tray.join(' | '));
+    check('pet menu has care + developer picker', ['Feed', 'Play', 'Wardrobe…', 'Developer: actions'].every((n) => labels(x.petMenu()).includes(n)));
+    x.setClickThrough(true);
+    check('click-through on', x.state().clickThrough);
+    x.setClickThrough(false);
+    check('click-through recovered from tray', !x.state().clickThrough);
+    x.setPaused(true);
+    const f0 = `${brain.anim}${brain.frame}${brain.x}`;
+    await wait(400);
+    check('pause freezes him', brain.paused && `${brain.anim}${brain.frame}${brain.x}` === f0);
+    x.setPaused(false);
+    x.pet.hide();
+    brain.place(-99999, -99999);
+    x.resetPosition();
+    await wait(100);
+    const p = screen.getPrimaryDisplay().workArea, rb = x.pet.getBounds();
+    check('reset position brings him back', x.pet.isVisible() && rb.x >= p.x && rb.x + rb.width <= p.x + p.width);
+    x.setZoom(3);
+    await wait(200);
+    check('size 3x resizes window', Math.abs(x.pet.getBounds().width - Math.ceil(C.FRAME * x.state().px)) <= 1 && x.state().zoom === 3);
+    x.setZoom(2);
+
+    // edges: walk into the right edge
+    const b = x.boundsFor(x.displayFor(brain.x, brain.y));
+    brain.place(b.right - 30, b.floor); brain.facing = 1;
+    brain.command('play');
+    brain._interrupt([{ ...require('./brain').step('walk', { dur: 30, motion: 'travel' }) }]);
+    await until(() => brain.facing === -1, 6000);
+    check('turns at the screen edge', brain.facing === -1 && brain.x <= b.right + 0.01);
+
+    // stages, sandbox, wardrobe
+    let locked = false;
+    try { x.setForm(7); } catch { locked = true; }
+    check('Zenith locked at level 1', locked && progress.level === 1);
+    x.setSandbox(true);
+    x.setForm(7);
+    check('sandbox unlocks every form', progress.data.form === 7);
+    x.setSandbox(false);
+    check('turning sandbox off returns to an earned form', progress.data.form === 0);
+    let bad = false;
+    try { x.setLook({ version: 2, form: 0, gear: [9, 0, 0, 0, 0, 0], dye: 0 }); } catch { bad = true; }
+    check('invalid look rejected', bad);
+    let locked2 = false;
+    try { x.setLook({ version: 2, form: 0, gear: [8, 2, 7, 0, 3, 7], dye: 3 }); } catch { locked2 = true; }
+    check('unearned items are locked at level 1', locked2);
+    x.setSandbox(true);
+    x.setLook({ version: 2, form: 0, gear: [8, 2, 7, 0, 3, 7], dye: 3 });
+    await wait(300);
+    const st2 = await x.pet.webContents.executeJavaScript('window.__volt.stats()');
+    check('look change reaches the renderer', JSON.stringify(st2.look.gear) === '[8,2,7,0,3,7]' && st2.look.dye === 3);
+    x.setSandbox(false);
+    check('sandbox off: locked pieces fall back to the signature', JSON.stringify(progress.look(0).gear) === JSON.stringify(x.A.wardrobe.forms[0].signature));
+    const xp0 = progress.data.xp;
+    x.command('feed');
+    check('care awards XP', progress.data.xp > xp0, `${xp0} -> ${progress.data.xp}`);
+
+    // ---- walk on windows: a real window from another process
+    check('window detection (koffi) loads', require('./winapi').available());
+    const fx = process.env.VOLT_FIXTURE_DIR || path.join(__dirname, '..', 'test', 'fixtures', 'window');
+    const wa2 = screen.getPrimaryDisplay().workArea;
+    const rect = [wa2.x + 40, wa2.y + Math.round(wa2.height * 0.5), 520, 240];
+    const child = spawn(process.env.VOLT_FIXTURE_ELECTRON || process.execPath, [fx, '--rect=' + rect.join(',')], { stdio: ['ignore', 'pipe', 'ignore'] });
+    await until(() => { x.senseWorld(); return x.world().surfaces.some((sf) => Math.abs(sf.top - rect[1]) < 12); }, 10000);
+    const surf = x.world().surfaces.find((sf) => Math.abs(sf.top - rect[1]) < 12);
+    check('sees the top of another app\'s window', !!surf, JSON.stringify(x.world().surfaces));
+    if (surf) {
+      brain.reset(Math.min(surf.right - 100, Math.max(surf.left + 100, brain.x)), wa2.y + wa2.height);
+      brain.cooldowns = {};
+      brain.surfaces = [surf];                 // aim for the test window (others may be open)
+      brain._interrupt(brain._b_perch());
+      await until(() => brain.surfaceId !== null && brain.mode === 'ground', 15000);
+      check('flies up and stands on the window', brain.surfaceId === surf.id && Math.abs(brain.y - surf.top) < 1, `y=${brain.y} top=${surf.top} mode=${brain.mode}`);
+      brain.paused = false;
+      child.kill();
+      await until(() => brain.surfaceId === null && brain.mode === 'ground' && brain.y === wa2.y + wa2.height, 8000);
+      check('window closed: he falls back to the taskbar', brain.surfaceId === null && brain.y === wa2.y + wa2.height, `${brain.mode} y=${brain.y}`);
+    } else child.kill();
+
+    // ---- a friend
+    x.setBuddy(true);
+    await until(() => x.buddy?.win?.isVisible(), 5000);
+    check('friend appears in its own window', !!x.buddy?.win?.isVisible() && x.buddy.brain.friend === brain && brain.friend === x.buddy.brain);
+    x.setBuddy(false);
+    check('friend leaves cleanly', !x.buddy && brain.friend === null);
+
+    // ---- games
+    x.toys.startSparks();
+    await until(() => x.toys.sparks.length > 0, 3000);
+    const sp = x.toys.sparks[0];
+    await until(() => sp.win && !sp.win.webContents.isLoading(), 3000);
+    x.toys.press(sp.win.webContents);
+    check('clicking a spark catches it', x.toys.game?.caught === 1 && sp.dead);
+    x.toys.game.t = 19.9;
+    await until(() => !x.toys.game, 8000);
+    check('spark game ends and tidies up', !x.toys.game);
+    x.toys.toggleBall();
+    const ball = x.toys.ball;
+    const bwa = screen.getDisplayNearestPoint({ x: Math.round(ball.x), y: Math.round(ball.y) }).workArea;
+    const y0 = ball.y;
+    await until(() => ball.y >= bwa.y + bwa.height - 19, 4000);
+    check('ball falls to the floor under gravity', ball.y >= bwa.y + bwa.height - 19 && ball.y > y0, `${Math.round(y0)} -> ${Math.round(ball.y)}`);
+    brain.reset(brain.x, wa2.y + wa2.height);
+    await until(() => brain.step.motion === 'seek' || ball.chasing, 6000);
+    check('Volt runs after the ball', ball.chasing || brain.step.motion === 'seek');
+    x.toys.toggleBall();
+    check('ball put away', !x.toys.ball && ball.dead);
+
+    // ---- daily outfit
+    const before = JSON.stringify(progress.look(progress.data.form));
+    x.applyDailyOutfit(true);
+    check('daily outfit applies and can be undone', !!progress.data.daily.prev && JSON.stringify(progress.data.daily.prev) === before);
+
+    // ---- thought bubbles and the evolution glow reach the renderer
+    const pst = () => x.pet.webContents.executeJavaScript('window.__volt.stats()');
+    brain.reset(brain.x, brain.bounds.floor);
+    x.main.think('ball', 5);
+    check('thought bubble shows', await until(async () => (await pst()).thought === 'ball', 2000));
+    await capture(x.pet, 'bubble');
+    x.main.evolve('out');
+    check('evolution glow plays', await until(async () => (await pst()).evo === 'out', 2000));
+    await wait(900); await capture(x.pet, 'evolve-out');
+    x.main.evolve('in');
+    await wait(250); await capture(x.pet, 'evolve-in');
+    await until(async () => (await pst()).evo === null, 3000);
+
+    // ---- tricks: three quick clicks practise, double-click performs once learned
+    const clickN = async (n) => { for (let i = 0; i < n; i++) { x.onPress(); x.onRelease(); await wait(60); } await wait(C.CLICK_GAP_MS + 150); };
+    brain.reset(brain.x, brain.bounds.floor);
+    await clickN(3);
+    check('triple click practises a trick', progress.data.tricks.spin === 1 && brain.log.slice(-6).includes('hop'), JSON.stringify(progress.data.tricks));
+    progress.data.tricks.spin = C.TRICK_PRACTICE;
+    brain.reset(brain.x, brain.bounds.floor);
+    brain.log = [];
+    await clickN(2);
+    check('double click asks for a learned trick', progress.data.tricks.spin === C.TRICK_PRACTICE + 1 && brain.log.includes('hop'), brain.log.join(' '));
+    const pets0 = progress.data.stats.pets;
+    brain.reset(brain.x, brain.bounds.floor); brain.pets = [];
+    await clickN(1);
+    check('single click still pets', progress.data.stats.pets === pets0 + 1);
+
+    // ---- wishes
+    x.setWishSoon(); x.tickWish();
+    const w0 = x.wish;
+    check('he makes a wish', !!w0);
+    if (w0) x.grantWish(w0.kind);
+    check('granting it counts', !x.wish && progress.data.stats.wishes === 1);
+
+    // ---- treasure, whistle, music level, file snack
+    for (let i = 0; i < 60 && !Object.keys(progress.data.treasures).length; i++) brain.emit('treasure');
+    check('treasure lands on the shelf', Object.keys(progress.data.treasures).length === 1 && progress.data.stats.treasures >= 1);
+    brain.reset(brain.x, brain.bounds.floor);
+    x.whistle();
+    check('whistle: he heads for the cursor', brain.step.motion === 'seek' || brain.queue.some((q) => q.motion === 'seek'));
+    const peak = require('./winapi').audioPeak();
+    check('speaker level is readable', typeof peak === 'number' && peak >= 0 && peak <= 1, String(peak));
+    brain.reset(brain.x, brain.bounds.floor);
+    await wait(300);
+    const dropped = await x.pet.webContents.executeJavaScript(`(() => {
+      const z = window.__volt.stats().canvas[0] / 160;
+      for (let ay = 70; ay < 140; ay += 2) for (let ax = 40; ax < 120; ax += 2) if (window.__volt.hitAt(ax, ay)) {
+        const dt = new DataTransfer(); dt.items.add(new File(['x'], 'note.txt'));
+        const cx = ((ax + 0.5) * z) / devicePixelRatio, cy = ((ay + 0.5) * z) / devicePixelRatio;
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, clientX: cx, clientY: cy, bubbles: true, cancelable: true }));
+        return true;
+      }
+      return false; })()`);
+    check('dropping a file on him: he munches it', dropped && await until(() => progress.data.stats.files === 1, 2000) && brain.log.slice(-4).includes('eat'));
+
+    // ---- screen effects
+    progress.data.prefs.seasonal = false;
+    x.setPreviewSnow(true); x.tickSeasons();
+    await until(() => x.fx.wins.size > 0 && [...x.fx.wins.values()].every((w) => w.isVisible()), 5000);
+    const fxw = [...x.fx.wins.values()][0];
+    check('snow overlay opens and ignores the mouse', !!fxw && !fxw.isFocusable());
+    await wait(2500);
+    const fs1 = await fxw.webContents.executeJavaScript('window.__fx.stats()');
+    await capture(fxw, 'snow');
+    check('snow falls', fs1.flakes > 50, JSON.stringify(fs1));
+    const metric = (pid) => x.app.getAppMetrics().find((m) => m.pid === pid);
+    const fxPid = fxw.webContents.getOSProcessId();
+    metric(fxPid); await wait(3000);
+    const cpu = metric(fxPid)?.cpu.percentCPUUsage;
+    const gpu = x.app.getAppMetrics().filter((m) => m.type === 'GPU').reduce((a, m) => a + m.cpu.percentCPUUsage, 0);
+    console.log(`INFO snow: renderer ~${cpu?.toFixed(1)}%, GPU process ~${gpu.toFixed(1)}% of one core`);
+    x.celebrateBig(2);
+    check('fireworks launch', await until(async () => (await fxw.webContents.executeJavaScript('window.__fx.stats()')).sparks > 0, 4000));
+    x.setPreviewSnow(false); x.tickSeasons();
+    await wait(2200); x.tickSeasons();
+    check('overlay closes when the effects end', x.fx.wins.size === 0);
+
+    // ---- Lanternwatch (opt-in expansion)
+    {
+      const lw = x.lw, L = progress.data.lanternwatch, main = x.main, Peek = require('./lanternwatch/peek');
+      const lst = () => x.pet.webContents.executeJavaScript('window.__volt.stats()');
+      const fxStats = (w) => w.webContents.executeJavaScript('window.__fx.stats()');
+      check('Lanternwatch is off by default and adds nothing', !L.enabled && !x.fx.lantern && !main.script && !main.tint && labels(x.petMenu()).includes('Lanternwatch') && !lw.canPeek(main));
+      const xp0 = progress.data.xp, look0 = JSON.stringify(progress.data.looks), form0 = progress.data.form;
+      lw.setEnabled(true);
+      const pwa = x.displayFor(brain.x, brain.y).workArea, floorY = pwa.y + pwa.height;
+      const home = (f = 0.6) => brain.reset(pwa.x + pwa.width * f, floorY);
+      if (!x.wish) check('he may peek on his own once it is on (weighted behaviour)', lw.canPeek(main));
+      const edges = main.peekEdges([]).map((e) => e.edge);
+      let inside = true, posed = 0, masks = 0, restored = true;
+      for (const e of edges) {
+        home(); await wait(60);
+        const ax = brain.x;
+        if (!lw.previewPeek(e)) { inside = false; continue; }
+        main.script.t = main.script.plan.steps.find((st) => st.phase === 'watch').t0 + 0.05;    // jump to the watching beat
+        await wait(260);
+        const r = x.pet.getBounds();
+        if (!(r.x >= pwa.x - 1 && r.y >= pwa.y - 1 && r.x + r.width <= pwa.x + pwa.width + 1 && r.y + r.height <= pwa.y + pwa.height + 1)) inside = false;
+        const st = await lst();
+        if (st.pose && !st.pose.hidden) posed++;
+        if (await x.pet.webContents.executeJavaScript('(() => { for (let y = 0; y < 160; y += 2) for (let x = 0; x < 160; x += 2) if (window.__volt.hitAt(x, y)) return true; return false; })()')) masks++;
+        if (e === 2) await capture(x.pet, 'lanternwatch-peek-top');
+        main.endScript('test');
+        if (Math.abs(brain.x - ax) > 1 || brain.mode !== 'ground' || brain.y !== floorY) restored = false;
+      }
+      check(`peeks at all ${edges.length} free edges stay inside the work area`, edges.length >= 5 && inside && posed === edges.length, `edges ${edges} posed ${posed}`);
+      check('the click mask follows the peek pose', masks === edges.length, `${masks}/${edges.length}`);
+      check('cancelling a peek restores his spot on the floor', restored);
+      home(0.5); await wait(60);
+      const ax2 = brain.x, phases = new Set();
+      lw.previewPeek(6);
+      await until(() => { if (main.script) phases.add(Peek.at(main.script.plan, main.script.t)?.phase); return !main.script; }, 16000);
+      await wait(150);
+      check('a whole peek plays out and hands him back', !main.script && brain.mode === 'ground' && Math.abs(brain.x - ax2) < 1 && ['prep', 'out', 'gone', 'enter', 'watch', 'exit', 'in'].every((p) => phases.has(p))
+        && (await lst()).pose === null && lw.lastPeek?.reason === 'done', `${[...phases]} ${lw.lastPeek?.reason}`);
+      lw.previewPeek(0); await wait(300); x.whistle();
+      check('recall (Ctrl+Alt+V) ends a peek', !main.script && (brain.step.motion === 'seek' || brain.queue.some((q) => q.motion === 'seek')));
+      await wait(200); home(); lw.previewPeek(2); await wait(300); main.setHidden(true);
+      check('hiding ends a peek', !main.script);
+      x.resetPosition(); await wait(200); home(); lw.previewPeek(4); await wait(300); x.onPress();
+      check('touching him mid-peek calls him back (that press is swallowed)', !main.script && brain.mode === 'ground' && !main.press);
+      x.onRelease(); await wait(C.CLICK_GAP_MS + 100);
+      lw.previewPeek(7); await wait(300); lw.cancelAll('lock');
+      check('lock / suspend / fullscreen cancel a peek', !main.script);
+
+      lw.setColour(3);
+      check('living colour reaches the renderer', await until(async () => { const t = (await lst()).tint; return t && t.to === 3 && t.mix === 1; }, 8000));
+      await capture(x.pet, 'lanternwatch-jade');
+      check('the colour is temporary: saved form, dye and outfits unchanged', JSON.stringify(progress.data.looks) === look0 && progress.data.form === form0);
+      lw.setColour(0);
+      check('Native lock returns his own colours', await until(async () => (await lst()).tint === null, 8000));
+      lw.setColour(-1);
+
+      lw.set('ribbon', true);
+      await until(() => x.fx.lantern && x.fx.wins.get(x.fx.lantern.displayId)?.isVisible(), 6000);
+      const fw = x.fx.wins.get(x.fx.lantern?.displayId);
+      await wait(1500);
+      const fi = fw ? await fxStats(fw) : {};
+      check('pocket realm: a click-through overlay on his display', !!fw && !fw.isFocusable() && fi.lantern === 'island' && fi.lanternTime > 0, JSON.stringify(fi));
+      const ir = x.fx.lantern.rect;
+      check('pocket realm sits inside the work area, on its floor', ir.x >= pwa.x && ir.x + ir.width <= pwa.x + pwa.width && ir.y >= pwa.y && ir.y + ir.height >= floorY - 2, JSON.stringify(ir));
+      await capture(fw, 'lanternwatch-island');
+
+      home(0.55); await wait(120);
+      const bx0 = brain.x, xpB = progress.data.xp;
+      check('a desktop battle starts on request', lw.startBattle('test') && main.script?.kind === 'stage' && x.fx.lantern?.view === 'strip');
+      check('battle menu offers the four powers and a stop', ['Prism ward', 'Chain arc', 'Beacon', 'Stop this battle'].every((n) => labels(x.petMenu().items.find((i) => i.label === 'Lanternwatch').submenu).some((l) => l.startsWith(n))));
+      await wait(1500);
+      const sw = x.fx.wins.get(x.fx.lantern.displayId), ss = await fxStats(sw), pr = x.pet.getBounds(), feet = pr.y + (await lst()).pose.ay * x.state().px;
+      check('Volt himself stands in the battle (one copy) and the strip ignores the mouse', ss.lantern === 'strip' && brain.mode === 'script' && !sw.isFocusable()
+        && Math.abs(feet - floorY) <= 3 && pr.y + pr.height <= floorY + 1, `feet ${feet} floor ${floorY} ${JSON.stringify(pr)}`);
+      await until(() => lw.sim.rt > 7, 9000);
+      await capture(sw, 'lanternwatch-battle'); await capture(x.pet, 'lanternwatch-battle-pet');
+      lw.sim.hp = 4;
+      await until(() => lw.sim.mode === 'won', 9000);
+      await wait(100);
+      check('the lantern holds: keepsake kept, no XP or outfit change', L.codex.length === 1 && L.log.length === 1 && progress.data.xp === xpB && JSON.stringify(progress.data.looks) === look0, JSON.stringify(L.codex));
+      await until(() => !lw.battle, 9000);
+      await wait(150);
+      check('after the battle he is back where he was', !main.script && brain.mode === 'ground' && Math.abs(brain.x - bx0) < 2 && x.fx.lantern?.view !== 'strip', `${brain.x} vs ${bx0}`);
+
+      x.setBuddy(true);
+      await until(() => x.buddy?.win?.isVisible(), 5000); await wait(300);
+      lw.startBattle('test'); await wait(500);
+      check('the friend joins the defence', x.buddy.script?.kind === 'stage' && lw.sim.friend === true);
+      x.buddy.onPress();
+      check('touching either dragon ends the battle for both, no record', !lw.battle && !main.script && !x.buddy.script && lw.sim.mode === 'home' && L.log.length === 1);
+      x.setBuddy(false);
+      home(0.55); await wait(150);
+      lw.startBattle('test');
+      const froze = await until(() => lw.sim.stop > 0, 20000);
+      lw.onDisplayChange();
+      await wait(100);
+      check('a monitor change during a freeze frame ends the battle and restores him', froze && !lw.battle && !main.script && lw.sim.mode === 'home' && lw.sim.stop === 0 && x.fx.lantern?.view !== 'strip' && brain.mode === 'ground', `froze ${froze}`);
+      home(); await wait(150);
+
+      lw.set('ribbon', false);
+      const tw = lw.openTheatre();
+      await until(() => tw && !tw.isDestroyed() && !tw.webContents.isLoading(), 8000); await wait(1500);
+      const ts = await tw.webContents.executeJavaScript('window.__lw.stats()');
+      check('theatre: a focusable window at a whole-number scale; desktop pets hidden (one copy each)', tw.isFocusable() && Number.isInteger(ts.k) && (ts.k >= 2 || pwa.width * x.displayFor(brain.x, brain.y).scaleFactor < 1700) && !ts.smoothing && ts.canvas[0] === 640 * ts.k && main.hidden && ts.sprites > 0, JSON.stringify(ts));
+      if (process.env.VOLT_CAPTURE) { await wait(2500); await capture(tw, 'theatre-home'); }
+      await tw.webContents.executeJavaScript("window.lw.cmd('raid')");
+      await until(() => lw.sim.mode === 'raid', 2000);
+      tw.focus(); await wait(200);
+      tw.webContents.sendInputEvent({ type: 'keyDown', keyCode: '2' });
+      check('keys 1-4 work in the focused theatre', await until(() => lw.sim.cool[1] > 0, 2000));
+      await until(() => lw.sim.rt > 7, 9000); await capture(tw, 'lanternwatch-theatre');
+      check('the theatre refuses junk commands', (await tw.webContents.executeJavaScript("Promise.all([window.lw.cmd('cast', 9), window.lw.cmd('swap', '1'), window.lw.cmd('rm -rf', 1)])")).every((v) => v === false || v === null));
+      tw.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      check('Esc in the theatre returns home', await until(() => lw.sim.mode === 'home', 2000));
+      const st = () => tw.webContents.executeJavaScript('window.__lw.stats()');
+      check('battle sound is opt-in: off when the theatre opens', (await st()).sound === false);
+      const codex0 = L.codex.length;
+      tw.webContents.sendInputEvent({ type: 'keyDown', keyCode: '4' });
+      check('at home, key 4 previews the finisher (Cataclysm limit break)', await until(() => lw.sim.demo === 4, 2000));
+      await tw.webContents.executeJavaScript('window.__lw.resetPerf()');
+      const cutAt = () => lw.sim.demo === 4 && lw.sim.cut >= lw.sim.demoStart ? lw.sim.time - lw.sim.cut : -1;    // age of this preview's limit break
+      check('the limit break lands at 1.62 s for 44', await until(() => cutAt() > 1.75, 5000) && lw.sim.max - lw.sim.hp === 44, `hp ${lw.sim.hp}`);
+      await capture(tw, 'cataclysm-finisher');
+      await wait(1500);
+      const pace = (await st()).frame;
+      console.log(`INFO theatre frame pacing during a finisher: frame p50 ${pace.p50} ms, p95 ${pace.p95} ms, draw p95 ${pace.drawP95} ms`);
+      check('the finisher renders without stalls (p95 frame < 50 ms)', pace.p95 !== null && pace.p95 < 50, JSON.stringify(pace));
+      check('previews award nothing and end at home', await until(() => lw.sim.mode === 'home' && !lw.sim.demo, 6000) && L.codex.length === codex0);
+      if (process.env.VOLT_CAPTURE) {                                       // README stills: real looks, real renderer
+        x.setSandbox(true);
+        for (const [form, zone] of [[4, 1], [5, 3], [7, 3], [6, 0]]) {        // four more limit breaks
+          x.setForm(form); lw.command('swap', zone); await wait(300);
+          lw.command('preview', 3); await until(() => cutAt() > [1.75, 1.7, 1.66, 1.72][[4, 5, 7, 6].indexOf(form)], 6000);
+          await capture(tw, 'cataclysm-finisher-' + form);
+          await until(() => lw.sim.mode === 'home', 8000);
+        }
+        x.setForm(0); x.setSandbox(false); await wait(300);
+        const shots = [['cataclysm-ward', 0, 0, 1.05], ['cataclysm-arc', 1, 1, 0.55], ['cataclysm-beacon', 2, 2, 1.6]];
+        for (const [name, zone, power, at] of shots) {
+          if (lw.sim.mode === 'home') lw.command('swap', zone); await wait(120);
+          lw.command('preview', power); await until(() => lw.sim.demo && lw.sim.time - lw.sim.demoStart > 0.32 + at, 6000); await capture(tw, name);
+          await until(() => lw.sim.mode === 'home', 8000);
+        }
+      }
+      tw.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      check('Esc again closes it and the pets come back', await until(() => !lw.theatre, 3000) && !main.hidden && x.pet.isVisible());
+
+      lw.set('ribbon', true); lw.setColour(4); home(); lw.previewPeek(0); await wait(400);
+      lw.setEnabled(false); await wait(300);
+      check('turning it off is instant: no overlay, tint or peek left', !x.fx.lantern && !main.tint && !main.script && !lw.battle && !L.enabled);
+      check('nothing of Lanternwatch took keyboard focus', ![x.pet, ...x.fx.wins.values()].some((w) => !w.isDestroyed() && w.isFocused()));
+      check('Lanternwatch never awarded XP', progress.data.xp === xp0);
+      home(); await wait(200);
+    }
+
+    // ---- journal
+    x.openJournal();
+    await until(() => x.journal && !x.journal.webContents.isLoading(), 5000);
+    await wait(500);
+    const jr = await x.journal.webContents.executeJavaScript(`(async () => {
+      const s = await window.ward.name('main', 'Sparky');
+      return { cards: document.querySelectorAll('.card').length, title: document.getElementById('title').textContent, name: s.journal.names.main };
+    })()`);
+    await wait(300);
+    const title = await x.journal.webContents.executeJavaScript("document.getElementById('title').textContent");
+    check('journal shows stickers and takes a name', jr.cards === require('./progress').STICKERS.length && jr.name === 'Sparky' && title.startsWith('Sparky'), JSON.stringify(jr) + ' ' + title);
+    await capture(x.journal, 'journal');
+    check('menus use his name', labels(x.petMenu())[0].startsWith('Sparky the '));
+    x.journal.destroy();
+
+    x.openWardrobe();
+    await until(() => x.wardrobe && !x.wardrobe.webContents.isLoading(), 5000);
+    if (process.env.VOLT_CAPTURE) { await wait(700); await capture(x.wardrobe, 'wardrobe'); }
+    await wait(800);
+    const w = await x.wardrobe.webContents.executeJavaScript(`({ forms: document.querySelectorAll('#forms button').length,
+      locked: document.querySelectorAll('#forms button:disabled').length, slots: document.querySelectorAll('#slots select').length,
+      actions: document.querySelectorAll('#action option').length })`);
+    check('wardrobe lists forms, slots and all actions', w.forms === 8 && w.locked === 7 && w.slots === 6 && w.actions === 72, JSON.stringify(w));
+  } catch (e) {
+    check('smoke run threw', false, e.stack);
+  }
+
+  const file = path.join(app.getPath('userData'), 'volt-save.json');
+  app.once('will-quit', () => {
+    const okSave = fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).version === require('./progress').SAVE_VERSION;
+    check('quit saves progress with a version field', okSave);
+    const failed = results.filter((r) => !r).length;
+    console.log(failed ? `${failed} FAILED` : 'ALL PASSED');
+    app.exit(failed ? 1 : 0);                     // exitCode alone is lost by Electron
+  });
+  x.quit();
+}
+
+module.exports = { run };

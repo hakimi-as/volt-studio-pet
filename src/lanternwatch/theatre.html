@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lanternwatch</title>
+<link rel="stylesheet" href="theatre.css">
+</head>
+<body>
+<main>
+<section class="play">
+<header>
+  <div><div class="micro"><i></i> <span id="state">At home</span></div><h1 id="place">KL Afterglow</h1></div>
+  <div class="r"><strong id="weather">Neon rain</strong><div class="micro">Scales / <span id="shift"></span></div></div>
+</header>
+<div class="screen" id="screen"><canvas id="stage" aria-label="Lanternwatch scene. Click to guard during a battle."></canvas><span id="loading">Lighting the lantern…</span></div>
+<div class="skills">
+  <button id="skill0"><small>1</small><b>Prism ward</b><span id="cd0">Reflect</span></button>
+  <button id="skill1"><small>2</small><b>Chain arc</b><span id="cd1">Strike</span></button>
+  <button id="skill2"><small>3</small><b>Beacon</b><span id="cd2">Heal + call</span></button>
+  <button id="skill3"><small>4</small><b id="ultimate">Thunderheart</b><span id="cd3">Finisher</span></button>
+</div>
+</section>
+<aside>
+  <button id="raid">Start invasion</button>
+  <p class="help" id="tip"></p>
+  <div class="micro">Realms</div>
+  <div id="tiles"></div>
+  <div class="peek"><span class="micro">Peek</span><div id="edges"></div></div>
+  <div class="prefs">
+    <label><input id="assist" type="checkbox"> Auto counters &amp; finishers</label>
+    <label><input id="pin" type="checkbox"> Pin this realm</label>
+    <label>Scales <select id="colour" aria-label="Scale colour"></select></label>
+    <label title="Plays only while Volt's own Sound setting is on"><input id="sound" type="checkbox"> Battle sound</label>
+  </div>
+  <p class="help">Keys work only in this window: 1–4 powers (at home: preview a move) · P pause · Esc home, Esc again closes.</p>
+</aside>
+</main>
+<script src="../../assets/engine/VoltEngine.js"></script>
+<script src="palette.js"></script>
+<script src="encounter.js"></script>
+<script src="combat.js"></script>
+<script src="sound.js"></script>
+<script src="../../assets/lanternwatch/combat-sheet.js"></script>
+<script src="render.js"></script>
+<script src="theatre.js"></script>
+</body>
+</html>

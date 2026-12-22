@@ -1,0 +1,520 @@
+{
+  "version": 2,
+  "frameWidth": 160,
+  "frameHeight": 160,
+  "width": 3840,
+  "height": 3840,
+  "frameCount": 8,
+  "anchor": {
+    "x": 80,
+    "y": 133
+  },
+  "facing": "right",
+  "crop": "[x + 160 * i, y, 160, 160] where i = 0 to 7",
+  "animations": {
+    "idle": {
+      "x": 0,
+      "y": 0,
+      "fps": 6,
+      "loop": true,
+      "group": "At rest"
+    },
+    "blink": {
+      "x": 1280,
+      "y": 0,
+      "fps": 9,
+      "loop": false,
+      "group": "At rest"
+    },
+    "look_up": {
+      "x": 2560,
+      "y": 0,
+      "fps": 7,
+      "loop": false,
+      "group": "At rest"
+    },
+    "look_back": {
+      "x": 0,
+      "y": 160,
+      "fps": 7,
+      "loop": false,
+      "group": "At rest"
+    },
+    "sniff": {
+      "x": 1280,
+      "y": 160,
+      "fps": 9,
+      "loop": false,
+      "group": "At rest"
+    },
+    "stretch": {
+      "x": 2560,
+      "y": 160,
+      "fps": 7,
+      "loop": false,
+      "group": "At rest"
+    },
+    "shake": {
+      "x": 0,
+      "y": 320,
+      "fps": 14,
+      "loop": false,
+      "group": "At rest"
+    },
+    "yawn": {
+      "x": 1280,
+      "y": 320,
+      "fps": 6,
+      "loop": false,
+      "group": "At rest"
+    },
+    "walk": {
+      "x": 2560,
+      "y": 320,
+      "fps": 10,
+      "loop": true,
+      "group": "On foot"
+    },
+    "run": {
+      "x": 0,
+      "y": 480,
+      "fps": 15,
+      "loop": true,
+      "group": "On foot"
+    },
+    "sneak": {
+      "x": 1280,
+      "y": 480,
+      "fps": 8,
+      "loop": true,
+      "group": "On foot"
+    },
+    "prance": {
+      "x": 2560,
+      "y": 480,
+      "fps": 11,
+      "loop": true,
+      "group": "On foot"
+    },
+    "hop": {
+      "x": 0,
+      "y": 640,
+      "fps": 11,
+      "loop": false,
+      "group": "On foot"
+    },
+    "jump": {
+      "x": 1280,
+      "y": 640,
+      "fps": 10,
+      "loop": false,
+      "group": "On foot"
+    },
+    "land": {
+      "x": 2560,
+      "y": 640,
+      "fps": 12,
+      "loop": false,
+      "group": "On foot"
+    },
+    "skid": {
+      "x": 0,
+      "y": 800,
+      "fps": 12,
+      "loop": false,
+      "group": "On foot"
+    },
+    "takeoff": {
+      "x": 1280,
+      "y": 800,
+      "fps": 11,
+      "loop": false,
+      "group": "In flight"
+    },
+    "fly": {
+      "x": 2560,
+      "y": 800,
+      "fps": 12,
+      "loop": true,
+      "group": "In flight"
+    },
+    "hover": {
+      "x": 0,
+      "y": 960,
+      "fps": 10,
+      "loop": true,
+      "group": "In flight"
+    },
+    "glide": {
+      "x": 1280,
+      "y": 960,
+      "fps": 8,
+      "loop": true,
+      "group": "In flight"
+    },
+    "dive": {
+      "x": 2560,
+      "y": 960,
+      "fps": 12,
+      "loop": true,
+      "group": "In flight"
+    },
+    "swoop": {
+      "x": 0,
+      "y": 1120,
+      "fps": 11,
+      "loop": false,
+      "group": "In flight"
+    },
+    "air_brake": {
+      "x": 1280,
+      "y": 1120,
+      "fps": 12,
+      "loop": false,
+      "group": "In flight"
+    },
+    "descend": {
+      "x": 2560,
+      "y": 1120,
+      "fps": 9,
+      "loop": false,
+      "group": "In flight"
+    },
+    "sit_down": {
+      "x": 0,
+      "y": 1280,
+      "fps": 9,
+      "loop": false,
+      "group": "Bedtime"
+    },
+    "sit": {
+      "x": 1280,
+      "y": 1280,
+      "fps": 6,
+      "loop": true,
+      "group": "Bedtime"
+    },
+    "stand_up": {
+      "x": 2560,
+      "y": 1280,
+      "fps": 9,
+      "loop": false,
+      "group": "Bedtime"
+    },
+    "lie_down": {
+      "x": 0,
+      "y": 1440,
+      "fps": 9,
+      "loop": false,
+      "group": "Bedtime"
+    },
+    "sleep": {
+      "x": 1280,
+      "y": 1440,
+      "fps": 4,
+      "loop": true,
+      "group": "Bedtime"
+    },
+    "dream": {
+      "x": 2560,
+      "y": 1440,
+      "fps": 5,
+      "loop": true,
+      "group": "Bedtime"
+    },
+    "nightmare": {
+      "x": 0,
+      "y": 1600,
+      "fps": 9,
+      "loop": true,
+      "group": "Bedtime"
+    },
+    "wake_up": {
+      "x": 1280,
+      "y": 1600,
+      "fps": 7,
+      "loop": false,
+      "group": "Bedtime"
+    },
+    "pet": {
+      "x": 2560,
+      "y": 1600,
+      "fps": 8,
+      "loop": false,
+      "group": "Affection"
+    },
+    "happy": {
+      "x": 0,
+      "y": 1760,
+      "fps": 9,
+      "loop": true,
+      "group": "Affection"
+    },
+    "purr": {
+      "x": 1280,
+      "y": 1760,
+      "fps": 10,
+      "loop": true,
+      "group": "Affection"
+    },
+    "love": {
+      "x": 2560,
+      "y": 1760,
+      "fps": 7,
+      "loop": false,
+      "group": "Affection"
+    },
+    "shy": {
+      "x": 0,
+      "y": 1920,
+      "fps": 7,
+      "loop": false,
+      "group": "Affection"
+    },
+    "sad": {
+      "x": 1280,
+      "y": 1920,
+      "fps": 7,
+      "loop": true,
+      "group": "Affection"
+    },
+    "angry": {
+      "x": 2560,
+      "y": 1920,
+      "fps": 10,
+      "loop": true,
+      "group": "Affection"
+    },
+    "startled": {
+      "x": 0,
+      "y": 2080,
+      "fps": 11,
+      "loop": false,
+      "group": "Affection"
+    },
+    "curious": {
+      "x": 1280,
+      "y": 2080,
+      "fps": 7,
+      "loop": true,
+      "group": "Expressions"
+    },
+    "confused": {
+      "x": 2560,
+      "y": 2080,
+      "fps": 7,
+      "loop": false,
+      "group": "Expressions"
+    },
+    "dizzy": {
+      "x": 0,
+      "y": 2240,
+      "fps": 10,
+      "loop": false,
+      "group": "Expressions"
+    },
+    "bored": {
+      "x": 1280,
+      "y": 2240,
+      "fps": 6,
+      "loop": true,
+      "group": "Expressions"
+    },
+    "laugh": {
+      "x": 2560,
+      "y": 2240,
+      "fps": 12,
+      "loop": false,
+      "group": "Expressions"
+    },
+    "cry": {
+      "x": 0,
+      "y": 2400,
+      "fps": 7,
+      "loop": true,
+      "group": "Expressions"
+    },
+    "annoyed": {
+      "x": 1280,
+      "y": 2400,
+      "fps": 10,
+      "loop": true,
+      "group": "Expressions"
+    },
+    "proud": {
+      "x": 2560,
+      "y": 2400,
+      "fps": 7,
+      "loop": true,
+      "group": "Expressions"
+    },
+    "picked_up": {
+      "x": 0,
+      "y": 2560,
+      "fps": 9,
+      "loop": true,
+      "group": "Desktop"
+    },
+    "drag": {
+      "x": 1280,
+      "y": 2560,
+      "fps": 10,
+      "loop": true,
+      "group": "Desktop"
+    },
+    "fall": {
+      "x": 2560,
+      "y": 2560,
+      "fps": 10,
+      "loop": true,
+      "group": "Desktop"
+    },
+    "bounce": {
+      "x": 0,
+      "y": 2720,
+      "fps": 13,
+      "loop": false,
+      "group": "Desktop"
+    },
+    "wall_climb": {
+      "x": 1280,
+      "y": 2720,
+      "fps": 11,
+      "loop": true,
+      "group": "Desktop"
+    },
+    "ledge_peek": {
+      "x": 2560,
+      "y": 2720,
+      "fps": 7,
+      "loop": true,
+      "group": "Desktop"
+    },
+    "reach": {
+      "x": 0,
+      "y": 2880,
+      "fps": 9,
+      "loop": false,
+      "group": "Desktop"
+    },
+    "paw_tap": {
+      "x": 1280,
+      "y": 2880,
+      "fps": 11,
+      "loop": false,
+      "group": "Desktop"
+    },
+    "eat": {
+      "x": 2560,
+      "y": 2880,
+      "fps": 10,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "drink": {
+      "x": 0,
+      "y": 3040,
+      "fps": 8,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "beg": {
+      "x": 1280,
+      "y": 3040,
+      "fps": 8,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "play_ball": {
+      "x": 2560,
+      "y": 3040,
+      "fps": 10,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "chase_spark": {
+      "x": 0,
+      "y": 3200,
+      "fps": 12,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "treasure": {
+      "x": 1280,
+      "y": 3200,
+      "fps": 7,
+      "loop": false,
+      "group": "Playtime"
+    },
+    "read": {
+      "x": 2560,
+      "y": 3200,
+      "fps": 6,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "music": {
+      "x": 0,
+      "y": 3360,
+      "fps": 9,
+      "loop": true,
+      "group": "Playtime"
+    },
+    "charge": {
+      "x": 1280,
+      "y": 3360,
+      "fps": 11,
+      "loop": true,
+      "group": "Storm magic"
+    },
+    "lightning_breath": {
+      "x": 2560,
+      "y": 3360,
+      "fps": 11,
+      "loop": false,
+      "group": "Storm magic"
+    },
+    "fire_puff": {
+      "x": 0,
+      "y": 3520,
+      "fps": 10,
+      "loop": false,
+      "group": "Storm magic"
+    },
+    "sneeze": {
+      "x": 1280,
+      "y": 3520,
+      "fps": 12,
+      "loop": false,
+      "group": "Storm magic"
+    },
+    "roar": {
+      "x": 2560,
+      "y": 3520,
+      "fps": 10,
+      "loop": false,
+      "group": "Storm magic"
+    },
+    "wing_display": {
+      "x": 0,
+      "y": 3680,
+      "fps": 9,
+      "loop": false,
+      "group": "Storm magic"
+    },
+    "sparkle": {
+      "x": 1280,
+      "y": 3680,
+      "fps": 10,
+      "loop": false,
+      "group": "Storm magic"
+    },
+    "celebrate": {
+      "x": 2560,
+      "y": 3680,
+      "fps": 11,
+      "loop": false,
+      "group": "Storm magic"
+    }
+  }
+}

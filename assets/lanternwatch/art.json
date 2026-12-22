@@ -1,0 +1,47 @@
+{
+ "version": 1,
+ "realms": [
+  {
+   "file": "realm-0.png",
+   "w": 640,
+   "h": 360
+  },
+  {
+   "file": "realm-1.png",
+   "w": 640,
+   "h": 360
+  },
+  {
+   "file": "realm-2.png",
+   "w": 640,
+   "h": 360
+  },
+  {
+   "file": "realm-3.png",
+   "w": 640,
+   "h": 360
+  }
+ ],
+ "rivals": [
+  {
+   "file": "rival-0.png",
+   "w": 180,
+   "h": 154
+  },
+  {
+   "file": "rival-1.png",
+   "w": 196,
+   "h": 161
+  },
+  {
+   "file": "rival-2.png",
+   "w": 183,
+   "h": 178
+  },
+  {
+   "file": "rival-3.png",
+   "w": 201,
+   "h": 183
+  }
+ ]
+}

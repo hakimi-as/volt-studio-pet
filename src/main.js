@@ -1,0 +1,863 @@
+'use strict';
+const { app, BrowserWindow, Menu, Tray, screen, ipcMain, dialog, nativeImage, Notification, powerMonitor, globalShortcut } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { execFile } = require('child_process');
+const C = require('./config');
+const { Progress, parseLookText, signatureLook, xpForLevel, today, TRICKS, TRICK_NAMES, TREASURES, diaryText } = require('./progress');
+const { Fx } = require('./fx');
+const { loadAssets, AssetError } = require('./assets');
+const { Companion } = require('./companion');
+const { Toys } = require('./toys');
+const { computeSurfaces } = require('./world');
+const { encodeGif } = require('./gif');
+const winapi = require('./winapi');
+const { createLanternwatch } = require('./lanternwatch/adapter');
+
+const ROOT = path.join(__dirname, '..');
+const ASSETS = path.join(ROOT, 'assets');
+const SMOKE = process.argv.includes('--smoke');
+const udArg = process.argv.find((a) => a.startsWith('--user-data='));
+// one save folder whether run from source or installed (the installer names the app "Volt");
+// the smoke test never touches it: without --user-data it gets a throwaway folder
+app.setPath('userData', udArg ? udArg.slice('--user-data='.length)
+  : SMOKE ? path.join(require('os').tmpdir(), `volt-smoke-${process.pid}`) : path.join(app.getPath('appData'), 'volt-studio-pet'));
+
+let A, Engine, progress, mainC = null, buddyC = null, toys = null, fx = null, tray = null, wardrobe = null, journal = null, lw = null;
+let paused = false, clickThrough = false, quitting = false, fullscreenHidden = false, away = false;
+let zoom = C.DEFAULT_ZOOM;
+let lastTick = process.hrtime.bigint();
+let world = { cursor: { x: 0, y: 0 }, windows: [], surfaces: [] };
+let worldAcc = 0, slowAcc = 0, focusUntil = 0, breakTimer = null, saveTimer = null, dlWatcher = null, dlDebounce = 0;
+let wardTarget = 'main';
+let wish = null, nextWishAt = Date.now() + 3 * 60_000, musicSecs = 0, danceReadyAt = 0, previewSnow = false, hotkeyTrouble = [];
+const WISHES = { snack: ['a snack', 'snack'], drink: ['a drink', 'drop'], ball: ['the ball', 'ball'], game: ['a game of sparks', 'spark'],
+  pets: ['some pets', 'heart'], music: ['music', 'note'], read: ['a story', 'book'] };
+
+// -------------------------------------------------------------------- helpers
+const prefs = () => progress.data.prefs;
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const nextWishDelay = () => 1000 * (C.WISH_EVERY[0] + Math.random() * (C.WISH_EVERY[1] - C.WISH_EVERY[0]));
+const companions = () => [mainC, buddyC].filter(Boolean);
+const formName = () => A.wardrobe.forms[progress.data.form].name;
+/** The name you gave a dragon, or its form's name. */
+const nameOf = (role = 'main') => progress.data.names[role] || A.wardrobe.forms[role === 'main' ? progress.data.form : progress.data.buddy.form].name;
+function pushState() { for (const w of [wardrobe, journal]) w?.webContents.send('state', publicState()); }
+const scheduleSave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 1500); };
+function save() {
+  clearTimeout(saveTimer);
+  if (mainC) { progress.data.pos = { x: mainC.brain.x, y: mainC.brain.y }; progress.data.mood = Math.round(mainC.brain.mood); }
+  try { progress.save(); } catch (e) { console.error('save failed', e); }
+}
+function notify(body) {
+  if (SMOKE || !Notification.isSupported()) return;
+  new Notification({ title: nameOf(), body, silent: true }).show();
+}
+const secure = (preload) => ({ preload: path.join(__dirname, preload), sandbox: true, contextIsolation: true,
+  nodeIntegration: false, webSecurity: true, spellcheck: false, backgroundThrottling: false });
+/** No navigation, popups or permissions: everything is local. */
+function lockDown(win) {
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
+}
+
+function bgra(rgba, w, h, scale = 1, flip = false) {
+  const W = w * scale, H = h * scale, out = Buffer.alloc(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = flip ? w - 1 - Math.floor(x / scale) : Math.floor(x / scale), s = (Math.floor(y / scale) * w + sx) * 4, d = (y * W + x) * 4;
+    out[d] = rgba[s + 2]; out[d + 1] = rgba[s + 1]; out[d + 2] = rgba[s]; out[d + 3] = rgba[s + 3];
+  }
+  return nativeImage.createFromBitmap(out, { width: W, height: H });
+}
+function trayIcon(rgba) { return bgra(rgba, 160, 160).crop({ x: 24, y: 24, width: 112, height: 112 }).resize({ width: 32, height: 32, quality: 'good' }); }
+
+function refreshLook(c) {
+  const rgba = c.pushLook();
+  if (c === mainC && tray) { tray.setImage(trayIcon(rgba)); tray.setToolTip(`${nameOf()} · level ${progress.level}`); }
+  pushState();
+}
+
+// -------------------------------------------------------------------- shared services for companions & toys
+const ctx = {
+  get A() { return A; }, get Engine() { return Engine; }, get progress() { return progress; },
+  prefs, zoom: () => zoom, clickThrough: () => clickThrough, secure, lockDown, scheduleSave,
+  main: () => mainC,
+  care: (action, c) => care(action, c),
+  event: (c, name) => onBrainEvent(c, name),
+  doubleClick: (c) => { const known = progress.learnedTricks(); if (known.length) doTrick(c, pick(known)); else c.brain.doubleClick(); },
+  tripleClick: (c) => doTrick(c, progress.nextTrick() || pick(progress.learnedTricks())),   // teach the next trick
+  sfx: (c, name) => { if (prefs().sound && c.win) c.win.webContents.send('sfx', name); },
+  sfxMain: (name) => { if (prefs().sound && mainC?.win) mainC.win.webContents.send('sfx', name); },
+  peek: { can: (c) => !!lw?.canPeek(c), start: (c) => !!lw?.startPeek(c) },     // Lanternwatch edge peeks (weighted behaviour)
+  raisePets: () => companions().forEach((c) => { if (c.win && !c.hidden) c.win.moveTop(); }),
+  gameOver: (caught, total) => {
+    progress.data.mood = mainC.brain.mood;
+    mainC.brain.cheer(C.MOOD.game);
+    mainC.brain.perform(caught >= Math.max(5, total * 0.6) ? ['celebrate'] : ['laugh']);
+    if (caught > 0) { care('game'); note('sparks', caught); }
+    note('games');
+    notify(`You caught ${caught} of ${total} sparks!`);
+  },
+};
+
+// -------------------------------------------------------------------- world sensing
+function senseWorld() {
+  if (!prefs().windowWalking || process.platform !== 'win32') { world.windows = []; world.surfaces = []; return; }
+  const areas = screen.getAllDisplays().map((d) => d.workArea);
+  world.windows = winapi.listWindows().map((w) => {
+    const r = screen.screenToDipRect(null, { x: w.left, y: w.top, width: w.right - w.left, height: w.bottom - w.top });
+    return { id: w.id, left: r.x, top: r.y, right: r.x + r.width, bottom: r.y + r.height };
+  });
+  world.surfaces = computeSurfaces(world.windows, areas);
+}
+function senseAll() { senseWorld(); if (fx && (fx.active || fx.wins.size)) fx.sync(world.surfaces); }   // also closes finished effects
+
+function checkFullscreen() {
+  if (!prefs().hideFullscreen || !mainC) return setFullscreenHidden(false);
+  const r = winapi.foregroundRect();
+  if (!r) return setFullscreenHidden(false);
+  const dip = screen.screenToDipRect(null, { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top });
+  const d = screen.getDisplayMatching(dip).bounds;
+  setFullscreenHidden(dip.x <= d.x && dip.y <= d.y && dip.x + dip.width >= d.x + d.width && dip.y + dip.height >= d.y + d.height);
+}
+function setFullscreenHidden(on) {
+  if (on === fullscreenHidden) return;
+  fullscreenHidden = on;
+  if (on) lw?.cancelAll('fullscreen');
+  companions().forEach((c) => c.setHidden(on));
+  toys?.setHidden(on);
+  fx?.setHidden(on);
+}
+
+function checkAway() {
+  if (SMOKE) return;                               // the test machine is 'idle' by definition
+  const idle = powerMonitor.getSystemIdleTime();
+  if (!away && idle >= C.AWAY_SECONDS) { away = true; companions().forEach((c) => c.brain.awayNap()); }
+  else if (away && idle < 3) { away = false; companions().forEach((c) => c.brain.welcomeBack()); }
+}
+
+// -------------------------------------------------------------------- loop
+function tick() {
+  const now = process.hrtime.bigint();
+  const dt = Number(now - lastTick) / 1e9;
+  lastTick = now;
+  if (!mainC || paused) return;
+  world.cursor = screen.getCursorScreenPoint();
+  worldAcc += dt; slowAcc += dt;
+  if (worldAcc >= 0.4) { worldAcc = 0; senseAll(); }
+  if (slowAcc >= 1) {
+    slowAcc = 0;
+    checkFullscreen();
+    checkAway();
+    if (focusUntil && Date.now() >= focusUntil) endFocus(true);
+    for (const c of companions()) {                                  // mood drifts gently back to neutral
+      const m = c.brain.mood, n = C.MOOD.neutral, step = C.MOOD.driftPerMin / 60;
+      c.brain.mood = Math.abs(m - n) < step ? n : m + (m < n ? step : -step);
+    }
+    if (prefs().dailyOutfit) applyDailyOutfit();
+    tickWish(); tickDance(); tickSeasons();
+    const h = new Date().getHours();
+    if (formName() === 'Nox' && (h >= 21 || h < 6) && !progress.data.diary[today()]?.noxNights) note('noxNights');
+  }
+  if (fullscreenHidden) return;
+  lw?.tick(dt);                                   // Lanternwatch shares this one clock
+  for (const c of companions()) c.tick(dt, world);
+  toys.tick(dt);
+}
+
+// -------------------------------------------------------------------- care, XP, evolution
+const CARE_STATS = { pet: 'pets', feed: 'feeds', fetch: 'fetches' };
+const CARE_WISHES = { feed: 'snack', snack: 'snack', drink: 'drink', pet: 'pets', music: 'music', read: 'read', fetch: 'ball', play: 'ball' };
+function care(action, c = mainC) {
+  if (CARE_STATS[action]) note(CARE_STATS[action]);
+  if (CARE_WISHES[action]) grantWish(CARE_WISHES[action]);
+  if (action === 'pet' && Math.random() < 0.3) c?.think('heart', 2.5);
+  const { gained, levelUps, keepsakes } = progress.award(action);
+  if (!gained) return;
+  scheduleSave();
+  for (const L of levelUps) levelUp(L);
+  for (const k of keepsakes) {
+    mainC.brain.perform(['wing_display', 'proud']);
+    notify(`${k.form} earned a keepsake: the ${k.item}! Any form, Zenith included, can now wear it.`);
+  }
+  pushState();
+  tray?.setToolTip(`${nameOf()} · level ${progress.level}`);
+}
+
+/** Count something for stickers and the diary; announce new stickers. */
+function note(stat, n = 1) {
+  announceStickers(progress.note(stat, n));
+}
+function announceStickers(list) {
+  for (const st of list) {
+    notify(`New sticker: ${st.title}! See it in the journal.`);
+    mainC?.think('star', 4);
+  }
+  scheduleSave();
+  pushState();
+}
+
+function onBrainEvent(c, name) {
+  if (name === 'climb' && c === mainC) note('climbs');
+  else if (name === 'perch' && c === mainC) note('perches');
+  else if (name === 'friend' && c === mainC) note('friendPlays');
+  else if (name === 'treasure' && (c.formName === 'Tide' || Math.random() < 0.25)) {   // Tide always finds something
+    const t = progress.findTreasure();
+    c.think('gift', 4);
+    note('treasures');
+    care('treasure', c);
+    notify(`${nameOf(c.role)} dug up ${/^[aeiou]/i.test(t.name) ? 'an' : 'a'} ${t.name}!${t.isNew ? ' It\'s new for the shelf.' : ''}`);
+  }
+}
+
+// -------------------------------------------------------------------- tricks
+function doTrick(c, name) {
+  if (!name) return;
+  const r = progress.useTrick(name);
+  if (!c.brain.trick(name, r.skill)) return;
+  care('trick', c);
+  if (r.skill === 0) c.think('question', 2.5);
+  if (r.justLearned) {
+    c.think('star', 4);
+    notify(`${nameOf(c.role)} learned "${TRICK_NAMES[name]}"! Double-click to ask for a trick.`);
+  }
+  announceStickers(progress.newStickers());
+}
+
+// -------------------------------------------------------------------- wishes (granting one is a bonus; ignoring costs nothing)
+function tickWish() {
+  const b = mainC.brain, now = Date.now();
+  if (wish && now >= wish.until) { wish = null; nextWishAt = now + nextWishDelay(); mainC.think(null); refreshMenus(); return; }
+  if (wish) { if ((now - wish.since) % 20_000 < 1000) mainC.think(WISHES[wish.kind][1], 4); return; }   // remind now and then
+  if (now < nextWishAt || b.sleeping || away || paused || fullscreenHidden || focusUntil || mainC.hidden) return;
+  const kinds = Object.keys(WISHES);
+  wish = { kind: kinds[Math.floor(Math.random() * kinds.length)], since: now, until: now + C.WISH_LASTS * 1000 };
+  mainC.think(WISHES[wish.kind][1], 5);
+  if (b.step.tag === 'rest') b.perform(['beg']);
+  refreshMenus();
+}
+function grantWish(kind) {
+  if (!wish || wish.kind !== kind) return;
+  wish = null;
+  nextWishAt = Date.now() + nextWishDelay();
+  mainC.think('heart', 4);
+  mainC.brain.cheer(10);
+  progress.award('wish');
+  note('wishes');
+  refreshMenus();
+}
+function startSparks() { if (toys.startSparks()) grantWish('game'); refreshMenus(); }
+function toggleBall() { if (toys.toggleBall()) grantWish('ball'); refreshMenus(); }
+
+// -------------------------------------------------------------------- music: he dances when something's playing
+function tickDance() {
+  if (!prefs().dance) return;
+  const peak = winapi.audioPeak();
+  musicSecs = peak !== null && peak > C.MUSIC_PEAK ? musicSecs + 1 : 0;
+  if (musicSecs < 3 || Date.now() < danceReadyAt) return;
+  let danced = false;
+  for (const c of companions()) if (c.brain.dance()) { c.think('note', 5); danced = true; }
+  if (danced) { danceReadyAt = Date.now() + C.DANCE_COOLDOWN * 1000; note('dances'); care('dance'); }
+}
+
+// -------------------------------------------------------------------- seasons: snow, New Year, hatch day
+const snowSeason = (d) => (d.getMonth() === 11 && d.getDate() >= 10) || (d.getMonth() === 0 && d.getDate() <= 10);
+function tickSeasons() {
+  const d = new Date(), t = today(d), ev = progress.data.events, on = prefs().seasonal;
+  const snow = previewSnow || (on && snowSeason(d));
+  if (snow !== fx.snow) fx.setSnow(snow);
+  if (snow && on && ev.snow !== t) { ev.snow = t; note('snow'); }
+  if (!on) return;
+  if (d.getMonth() === 11 && d.getDate() === 31 && d.getHours() === 23 && d.getMinutes() === 59 && d.getSeconds() >= 49 && !fx.countdownTo) {
+    fx.countdown(new Date(d.getFullYear() + 1, 0, 1).getTime());
+    mainC.brain.perform(['look_up']);
+  }
+  if (d.getMonth() === 0 && d.getDate() === 1 && d.getHours() === 0 && d.getMinutes() < 15 && ev.newYear !== t) {
+    ev.newYear = t; fx.countdownTo = 0;
+    celebrateBig(60, 'Happy New Year!');
+    note('newYears');
+  }
+  const years = progress.hatchAnniversary(d);
+  if (years > 0) {
+    ev.hatch = t;
+    celebrateBig(20, `Happy hatch day! ${nameOf()} is ${years} year${years > 1 ? 's' : ''} old today.`);
+    note('hatchDays');
+  }
+}
+function celebrateBig(seconds, message) {
+  fx.fireworks(seconds);
+  for (const c of companions()) c.brain.perform(['look_up', 'celebrate', 'roar', 'happy']);
+  ctx.sfxMain('fanfare');
+  if (message) notify(message);
+}
+function previewCountdown() {
+  fx.countdown(Date.now() + 10_500);
+  mainC.brain.perform(['look_up']);
+  setTimeout(() => { fx.countdownTo = 0; celebrateBig(20); }, 10_500);
+}
+
+// -------------------------------------------------------------------- whistle & hide hotkeys (only these two key combos are watched)
+function whistle() {
+  showPet();
+  const cur = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(cur);
+  for (const c of companions()) {
+    const b = c.brain;
+    if (c.displayFor(b.x, b.y).id !== d.id) {           // on another screen: pop over to this one
+      c.applyScale(d, true);
+      const sb = c.screenBounds(d);
+      b.reset(Math.min(Math.max(cur.x, sb.left), sb.right), sb.floor);
+      b.perform(['land']);
+    }
+    const go = () => b.comeHere(() => screen.getCursorScreenPoint().x + (c === buddyC ? -60 * c.px : 0));
+    if (!go()) { if (b.surfaceId !== null) b.loseFooting(); setTimeout(go, 1600); }
+    c.think('heart', 2.5);
+  }
+}
+function toggleHidden() { if (mainC.hidden) showPet(); else companions().forEach((c) => c.setHidden(true)); }
+function setHotkeys(on) {
+  prefs().hotkeys = on;
+  globalShortcut.unregisterAll();
+  hotkeyTrouble = [];
+  if (on && !SMOKE) for (const [key, fn] of [['Control+Alt+V', whistle], ['Control+Alt+H', toggleHidden]]) {
+    try { if (!globalShortcut.register(key, fn)) hotkeyTrouble.push(key); } catch { hotkeyTrouble.push(key); }
+  }
+  scheduleSave(); refreshMenus();
+}
+
+function levelUp(L) {
+  mainC.brain.perform(formName() === 'Zenith' ? ['wing_display', 'celebrate'] : ['celebrate']);
+  ctx.sfxMain('fanfare');
+  const fresh = progress.newlyUnlockedAt(L).map((i) => A.wardrobe.forms[i]);
+  if (fresh.some((f) => f.stage === 'Adult') && !SMOKE) return chooseRoute(L);
+  notify(fresh.length ? `Level ${L}! ${fresh.map((f) => f.name).join(', ')} unlocked. Open the wardrobe to evolve.` : `Level ${L}! New outfit pieces may be waiting in the wardrobe.`);
+}
+
+async function chooseRoute(L) {
+  const adults = progress.adults, names = adults.map((i) => A.wardrobe.forms[i].name);
+  const r = await dialog.showMessageBox({
+    type: 'question', title: 'Volt is ready to grow up', buttons: [...names, 'Later'], cancelId: names.length,
+    message: `Level ${L}: choose a path. You can switch between adult forms any time in the wardrobe.`,
+    detail: adults.map((i) => `${A.wardrobe.forms[i].name}: ${A.wardrobe.forms[i].description}`).join('\n'),
+  });
+  if (r.response < names.length) setForm(adults[r.response]);
+}
+
+function command(c, what) { if (c.script) c.endScript('command'); if (c.brain.command(what)) care(what); }
+
+function setForm(i, target = 'main') {
+  if (target === 'buddy') {
+    if (!progress.unlocked(i)) throw new Error(`${A.wardrobe.forms[i].name} unlocks at level ${A.wardrobe.forms[i].level}.`);
+    const changed = progress.data.buddy.form !== i;
+    progress.data.buddy.form = i;
+    if (buddyC) evolve(buddyC, changed);
+  } else {
+    const changed = progress.data.form !== i;
+    progress.setForm(i);
+    evolve(mainC, changed);
+    if (changed) note('evolutions');
+  }
+  scheduleSave();
+  refreshMenus();
+}
+
+/** Glow white, burst into the new form. */
+function evolve(c, changed) {
+  if (!changed || SMOKE) { refreshLook(c); c.brain.perform(['sparkle']); return; }
+  c.evolve('out');
+  c.brain.perform(['charge']);
+  ctx.sfx(c, 'zap');
+  setTimeout(() => {
+    if (!c.win) return;
+    refreshLook(c);
+    c.evolve('in');
+    c.brain.perform(['wing_display', 'proud']);
+    ctx.sfx(c, 'fanfare');
+  }, 1300);
+}
+
+function setLook(raw) {
+  const clean = progress.setLook(raw);
+  for (const c of companions()) if (c.formIndex === clean.form) refreshLook(c);
+  pushState();
+  scheduleSave();
+  return clean;
+}
+
+function applyDailyOutfit(force = false) {
+  const d = today();
+  if (!force && progress.data.daily.date === d) return;
+  const form = progress.data.form, prev = progress.look(form);
+  try {
+    setLook(progress.dailyLook(form, d));
+    progress.data.daily = { date: d, prev };
+    if (!force) mainC.brain.perform(['wing_display']);
+  } catch (e) { console.warn('daily outfit skipped:', e.message); progress.data.daily.date = d; }
+  scheduleSave();
+}
+
+// -------------------------------------------------------------------- settings
+function setPaused(on) {
+  paused = on;
+  if (on) lw?.cancelAll('pause');
+  companions().forEach((c) => { c.brain.paused = on; });
+  lastTick = process.hrtime.bigint();
+  refreshMenus();
+}
+function setClickThrough(on) {
+  clickThrough = on;
+  for (const c of companions()) {
+    c.win?.setIgnoreMouseEvents(true, { forward: !on });   // off: forwarded moves let the renderer re-enable hits
+    c.win?.webContents.send('clickThrough', on);
+  }
+  if (on && tray) tray.displayBalloon?.({ title: 'Volt', content: 'Click-through is on. Use the tray icon to turn it off.' });
+  refreshMenus();
+}
+function setZoom(z) {
+  zoom = z; prefs().zoom = z;
+  companions().forEach((c) => c.applyScale(c.displayFor(c.brain.x, c.brain.y), true));
+  scheduleSave(); refreshMenus();
+}
+function setPref(k, v) { prefs()[k] = v; scheduleSave(); refreshMenus(); }
+function setOnTop(on) { setPref('alwaysOnTop', on); companions().forEach((c) => c.win?.setAlwaysOnTop(on, 'screen-saver')); }
+function setReduced(on) { setPref('reducedMotion', on); companions().forEach((c) => { c.brain.reducedMotion = on; }); }
+function setSandbox(on) {
+  setPref('sandbox', on);
+  if (!progress.unlocked(progress.data.form)) setForm(0);
+  if (!progress.unlocked(progress.data.buddy.form)) setForm(0, 'buddy');
+  // looks with now-locked pieces fall back to the signature
+  progress.data.looks.forEach((l, i) => { if (progress.lockedPiece(l)) progress.data.looks[i] = signatureLook(A.wardrobe, i); });
+  companions().forEach(refreshLook);
+  pushState();
+}
+function setBreaks(on) {
+  setPref('breakReminders', on);
+  clearInterval(breakTimer); breakTimer = null;
+  if (on) breakTimer = setInterval(() => {
+    mainC.brain.perform(formName() === 'Tide' ? ['treasure', 'beg'] : ['beg']);
+    notify(formName() === 'Tide' ? 'Tide nudges you: time for a short break and some water.' : 'Time for a short break?');
+  }, C.BREAK_MINUTES * 60_000);
+}
+function setDownloads(on) {
+  setPref('downloads', on);
+  dlWatcher?.close(); dlWatcher = null;
+  if (!on) return;
+  const dir = app.getPath('downloads');
+  try {
+    // Only notices that a finished file appeared; names are never shown or stored.
+    dlWatcher = fs.watch(dir, (ev, name) => {
+      if (ev !== 'rename' || !name || /^\.|\.(crdownload|part|partial|tmp|download|opdownload)$/i.test(name)) return;
+      setTimeout(() => {
+        try { if (!fs.statSync(path.join(dir, name)).size || Date.now() < dlDebounce) return; } catch { return; }
+        dlDebounce = Date.now() + 10_000;
+        mainC.brain.perform(['look_up', 'celebrate']);
+        notify('A download just finished!');
+      }, 1500);
+    });
+  } catch (e) { console.warn('download watch failed', e.message); }
+}
+function setBuddy(on) {
+  progress.data.buddy.on = on;
+  if (on && !buddyC) {
+    buddyC = new Companion(ctx, 'buddy');
+    const b = mainC.brain;
+    buddyC.brain.speed = b.speed; buddyC.brain.reducedMotion = b.reducedMotion; buddyC.brain.paused = paused;
+    const d = buddyC.displayFor(b.x, b.y);
+    buddyC.applyScale(d, true);
+    buddyC.measure();
+    buddyC.brain.form = buddyC.formName;
+    const sb = buddyC.screenBounds(d);
+    buddyC.brain.bounds = sb;
+    buddyC.brain.place(Math.min(Math.max(b.x - 200, sb.left), sb.right), sb.floor);
+    buddyC.brain.facing = 1;
+    buddyC.create();
+    buddyC.brain.friend = b; b.friend = buddyC.brain;
+    buddyC.brain.perform(['wake_up', 'happy']);
+  } else if (!on && buddyC) {
+    mainC.brain.friend = null;
+    buddyC.destroy(); buddyC = null;
+  }
+  scheduleSave(); refreshMenus();
+}
+function startFocus() {
+  focusUntil = Date.now() + C.FOCUS_MINUTES * 60_000;
+  companions().forEach((c) => { c.brain.focus = true; });
+  mainC.brain.perform(formName() === 'Bastion' ? ['proud'] : ['sit_down']);
+  notify(`${formName()} will keep still for ${C.FOCUS_MINUTES} minutes.`);
+  refreshMenus();
+}
+function endFocus(done) {
+  focusUntil = 0;
+  companions().forEach((c) => { c.brain.focus = false; });
+  if (done) { mainC.brain.perform(['celebrate']); notify('Focus session complete!'); }
+  refreshMenus();
+}
+const loginOpts = () => ({ path: process.execPath, args: app.isPackaged ? [] : [ROOT] });
+function setAutostart(on) { app.setLoginItemSettings({ openAtLogin: on, ...loginOpts() }); refreshMenus(); }
+const autostart = () => app.getLoginItemSettings(loginOpts()).openAtLogin;
+
+function resetPosition() {
+  lw?.onRecover();
+  const d = screen.getPrimaryDisplay();
+  companions().forEach((c, i) => {
+    c.applyScale(d, true);
+    const b = c.screenBounds(d);
+    c.brain.bounds = b; c.perchRect = null;
+    c.brain.reset(b.left + (b.right - b.left) * (0.75 - i * 0.12), b.floor);
+  });
+  showPet();
+}
+function showPet() {
+  lw?.onRecover();                                 // recall: any peek, battle or theatre ends; he comes back
+  setFullscreenHidden(false);
+  for (const c of companions()) {
+    if (!c.win) continue;
+    const r = c.win.getBounds();
+    const onScreen = screen.getAllDisplays().some((d) => {
+      const w = d.workArea;
+      return r.x < w.x + w.width && r.x + r.width > w.x && r.y < w.y + w.height && r.y + r.height > w.y;
+    });
+    if (!onScreen) return resetPosition();
+    c.setHidden(false);
+  }
+}
+
+// -------------------------------------------------------------------- menus
+function radio(items, current, set, fmt) {
+  return items.map((v) => ({ label: fmt(v), type: 'radio', checked: v === current, click: () => set(v) }));
+}
+const check = (label, checked, fn) => ({ label, type: 'checkbox', checked, click: (m) => fn(m.checked) });
+
+function settingsItems() {
+  return [
+    { label: 'Size', submenu: radio(C.ZOOMS, zoom, setZoom, (z) => `${z}x`) },
+    { label: 'Speed', submenu: radio(C.SPEEDS, mainC.brain.speed, (s) => { companions().forEach((c) => { c.brain.speed = s; }); setPref('speed', s); }, (s) => `${s}x`) },
+    check('Pause', paused, setPaused),
+    check('Reduced motion', prefs().reducedMotion, setReduced),
+    check('Always on top', prefs().alwaysOnTop, setOnTop),
+    check('Click-through', clickThrough, setClickThrough),
+    { label: 'Fun', submenu: [
+      check('Walk on windows', prefs().windowWalking, (v) => { setPref('windowWalking', v); if (!v) companions().forEach((c) => c.brain.surfaceId !== null && c.brain.loseFooting()); }),
+      check('Sound effects', prefs().sound, (v) => setPref('sound', v)),
+      check('Daily outfit', prefs().dailyOutfit, (v) => { setPref('dailyOutfit', v); if (v) applyDailyOutfit(true); }),
+      check('Celebrate finished downloads', prefs().downloads, setDownloads),
+      check('Hide during fullscreen apps', prefs().hideFullscreen, (v) => { setPref('hideFullscreen', v); if (!v) setFullscreenHidden(false); }),
+      check('Dance when music plays', prefs().dance, (v) => setPref('dance', v)),
+      check('Seasonal effects (snow, New Year, hatch day)', prefs().seasonal, (v) => setPref('seasonal', v)),
+      check(`Hotkeys: Ctrl+Alt+V call, Ctrl+Alt+H hide${hotkeyTrouble.length ? ' (in use by another app)' : ''}`, prefs().hotkeys, setHotkeys),
+      check(`Break reminders (every ${C.BREAK_MINUTES} min)`, prefs().breakReminders, setBreaks),
+      { label: focusUntil ? 'Stop focus timer' : `Focus timer (${C.FOCUS_MINUTES} min)`, click: () => (focusUntil ? endFocus(false) : startFocus()) },
+    ] },
+    check('Start with Windows', autostart(), setAutostart),
+  ];
+}
+
+function friendMenu() {
+  return [
+    check('Bring a friend', !!buddyC, setBuddy),
+    { label: "Friend's form", submenu: A.wardrobe.forms.map((f, i) => ({
+      label: progress.unlocked(i) ? f.name : `${f.name} (level ${f.level})`, type: 'radio', checked: i === progress.data.buddy.form,
+      enabled: progress.unlocked(i), click: () => setForm(i, 'buddy') })) },
+  ];
+}
+
+function petMenu(c = mainC) {
+  const L = progress.level;
+  return Menu.buildFromTemplate([
+    { label: `${nameOf(c.role)}${progress.data.names[c.role] ? ` the ${c.formName}` : ''} · level ${L} · ${progress.data.xp}/${xpForLevel(L + 1)} XP · mood ${Math.round(c.brain.mood)}`, enabled: false },
+    ...(wish && c === mainC ? [{ label: `Wishes for ${WISHES[wish.kind][0]}`, enabled: false }] : []),
+    { type: 'separator' },
+    ...[['Feed', 'feed'], ['Drink', 'drink'], ['Play', 'play'], ['Read', 'read'], ['Music', 'music'],
+      ['Charge', 'charge'], ['Lightning breath', 'lightning_breath']].map(([label, w]) => ({ label, click: () => command(c, w) })),
+    { label: 'Games', submenu: [
+      { label: 'Catch the sparks', enabled: !toys.game, click: startSparks },
+      { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
+    ] },
+    { type: 'separator' },
+    { label: 'Wardrobe…', click: () => openWardrobe(c.role) },
+    { label: 'Journal…', click: openJournal },
+    ...(c.role === 'main' ? [{ label: 'Form', submenu: A.wardrobe.forms.map((f, i) => ({
+      label: progress.unlocked(i) ? f.name : `${f.name} (level ${f.level})`, type: 'radio',
+      checked: i === progress.data.form, enabled: progress.unlocked(i), click: () => setForm(i) })) }] : []),
+    { label: 'Friend', submenu: friendMenu() },
+    { label: 'Lanternwatch', submenu: lw.menu() },
+    { label: 'Developer: actions', submenu: groupedActions(c) },
+    { label: 'Developer: effects', submenu: [
+      check('Snow', previewSnow, (v) => { previewSnow = v; tickSeasons(); }),
+      { label: 'Fireworks', click: () => celebrateBig(15) },
+      { label: 'New Year countdown', click: previewCountdown },
+      { label: 'Evolution glow', click: () => evolve(c, true) },
+      { label: 'Make a wish', click: () => { wish = null; nextWishAt = 0; tickWish(); } },
+    ] },
+    { type: 'separator' },
+    ...settingsItems(),
+    check('Sandbox (unlock every look)', prefs().sandbox, setSandbox),
+    { type: 'separator' },
+    { label: 'Hide to tray', click: () => companions().forEach((x) => x.setHidden(true)) },
+    { label: 'Reset position', click: resetPosition },
+    { label: 'Quit', click: quit },
+  ]);
+}
+
+function groupedActions(c) {
+  const groups = {};
+  for (const [name, clip] of Object.entries(A.clips)) (groups[clip.group] ||= []).push({
+    label: `${name} (${clip.fps} fps, ${clip.loop ? 'loop' : 'once'})`, click: () => c.brain.preview(name) });
+  return Object.entries(groups).map(([label, submenu]) => ({ label, submenu }));
+}
+
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Show Volt', click: showPet },
+    { label: 'Wardrobe…', click: () => openWardrobe('main') },
+    { label: 'Journal…', click: openJournal },
+    { label: 'Games', submenu: [
+      { label: 'Catch the sparks', enabled: !toys.game, click: startSparks },
+      { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
+    ] },
+    { label: 'Friend', submenu: friendMenu() },
+    { label: 'Lanternwatch', submenu: lw.menu() },
+    { type: 'separator' },
+    ...settingsItems(),
+    { label: 'Reset position', click: resetPosition },
+    { type: 'separator' },
+    { label: 'Quit', click: quit },
+  ]);
+}
+
+function refreshMenus() { tray?.setContextMenu(trayMenu()); }
+
+/** Windows 11 hides new tray icons under "Show hidden icons"; promote ours (HKCU only). */
+function pinTray() {
+  if (process.platform !== 'win32' || SMOKE) return;
+  const key = 'HKCU\\Control Panel\\NotifyIconSettings';
+  execFile('reg', ['query', key, '/s'], { windowsHide: true }, (err, out) => {
+    if (err) return;
+    let cur = null;
+    for (const line of out.split(/\r?\n/)) {
+      if (line.startsWith('HKEY_')) cur = line.trim();
+      const m = line.match(/^\s+ExecutablePath\s+REG_SZ\s+(.*)$/);
+      if (cur && m && path.resolve(m[1].trim()).toLowerCase() === process.execPath.toLowerCase()) {
+        execFile('reg', ['add', cur, '/v', 'IsPromoted', '/t', 'REG_DWORD', '/d', '1', '/f'], { windowsHide: true }, () => {});
+      }
+    }
+  });
+}
+
+// -------------------------------------------------------------------- wardrobe
+function openWardrobe(target = 'main') {
+  wardTarget = target === 'buddy' && buddyC ? 'buddy' : 'main';
+  if (wardrobe) { wardrobe.show(); wardrobe.focus(); wardrobe.webContents.send('state', publicState()); return; }
+  wardrobe = new BrowserWindow({ width: 1040, height: 760, minWidth: 880, minHeight: 640, title: 'Volt wardrobe',
+    autoHideMenuBar: true, backgroundColor: '#14112b', webPreferences: secure('wardrobe-preload.js') });
+  lockDown(wardrobe);
+  wardrobe.loadFile(path.join(__dirname, 'wardrobe.html'));
+  wardrobe.on('closed', () => { wardrobe = null; });
+}
+
+function openJournal() {
+  if (journal) { journal.show(); journal.focus(); pushState(); return; }
+  journal = new BrowserWindow({ width: 860, height: 720, minWidth: 640, minHeight: 520, title: 'Volt journal',
+    autoHideMenuBar: true, backgroundColor: '#14112b', webPreferences: secure('wardrobe-preload.js') });
+  lockDown(journal);
+  journal.loadFile(path.join(__dirname, 'journal.html'));
+  journal.on('closed', () => { journal = null; });
+}
+
+function journalState() {
+  const d = progress.data;
+  return {
+    names: d.names, mainForm: formName(), buddyForm: A.wardrobe.forms[d.buddy.form].name, hasBuddy: !!buddyC, hatched: d.hatched,
+    stickers: progress.stickerStatus(),
+    diary: Object.keys(d.diary).sort().reverse().slice(0, 30).map((day) => ({ day, text: diaryText(d.diary[day], nameOf()) })),
+    treasures: TREASURES.map((t) => ({ name: t, count: d.treasures[t] || 0 })),
+    tricks: TRICKS.map((t) => ({ id: t, name: TRICK_NAMES[t], uses: d.tricks[t] || 0, need: C.TRICK_PRACTICE, master: C.TRICK_MASTER })),
+    stats: d.stats, careDays: d.careDays, wish: wish ? WISHES[wish.kind][0] : null,
+  };
+}
+
+function publicState() {
+  const form = wardTarget === 'buddy' ? progress.data.buddy.form : progress.data.form;
+  return {
+    level: progress.level, xp: progress.data.xp, nextXp: xpForLevel(progress.level + 1), levelXp: xpForLevel(progress.level),
+    form, target: wardTarget, hasBuddy: !!buddyC, route: progress.data.route,
+    sandbox: prefs().sandbox, looks: progress.data.looks, unlocked: progress.unlockedForms(),
+    wearable: A.wardrobe.catalog.map((list, s) => list.map((_, i) => progress.wearable(form, s, i))),
+    itemsUnlocked: progress.unlockedItemCount(), itemsTotal: progress.order.length, careDays: progress.data.careDays,
+    keepsakes: progress.keepsakeStatus(), daily: { on: prefs().dailyOutfit, date: progress.data.daily.date, canUndo: !!progress.data.daily.prev },
+    mood: Math.round(mainC.brain.mood), wardrobe: A.wardrobe, actions: Object.keys(A.clips), journal: journalState(),
+  };
+}
+
+async function exportImage(req) {
+  const look = parseLookText(JSON.stringify(req.look), A.wardrobe);
+  const ai = Engine.animations.findIndex((a) => a.name === req.action);
+  if (ai < 0) throw new Error('Unknown action.');
+  const scale = Math.min(8, Math.max(1, Math.floor(Number(req.scale) || 2)));
+  const name = `${A.wardrobe.forms[look.form].name}-${req.action}`;
+  if (req.kind === 'png') {
+    const f = Math.min(7, Math.max(0, Math.floor(Number(req.frame) || 0)));
+    const r = await dialog.showSaveDialog(wardrobe, { title: 'Save photo', defaultPath: `${name}-${f}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] });
+    if (r.canceled || !r.filePath) return { cancelled: true };
+    fs.writeFileSync(r.filePath, bgra(Engine.render(look.form, look.gear, look.dye, ai, f), 160, 160, scale, !!req.flip).toPNG());
+    return { saved: r.filePath };
+  }
+  const frames = [0, 1, 2, 3, 4, 5, 6, 7].map((f) => Engine.render(look.form, look.gear, look.dye, ai, f));
+  const r = await dialog.showSaveDialog(wardrobe, { title: 'Save animation', defaultPath: `${name}.gif`, filters: [{ name: 'GIF', extensions: ['gif'] }] });
+  if (r.canceled || !r.filePath) return { cancelled: true };
+  fs.writeFileSync(r.filePath, encodeGif(frames, { width: 160, height: 160, scale, flip: !!req.flip, delayMs: 1000 / Engine.animations[ai].fps }));
+  return { saved: r.filePath };
+}
+
+// -------------------------------------------------------------------- IPC
+const companionFor = (e) => companions().find((c) => c.win && e.sender === c.win.webContents);
+const fromWardrobe = (e) => (wardrobe && e.sender === wardrobe.webContents) || (journal && e.sender === journal.webContents);
+const wcall = (fn) => async (e, ...args) => {
+  if (!fromWardrobe(e)) return null;
+  try { return await fn(...args); } catch (err) { return { error: err.message }; }
+};
+
+function wireIpc() {
+  ipcMain.on('pet:hit', (e, over) => { const c = companionFor(e); if (c && !clickThrough) c.win.setIgnoreMouseEvents(!over && !c.press, { forward: true }); });
+  ipcMain.on('pet:press', (e) => { const c = companionFor(e); if (c && !paused && !clickThrough) c.onPress(); });
+  ipcMain.on('pet:release', (e) => companionFor(e)?.onRelease(world));
+  ipcMain.on('pet:menu', (e) => { const c = companionFor(e); if (c) { c.press = null; c.dragging = false; petMenu(c).popup({ window: c.win }); } });
+  ipcMain.on('pet:fed', (e) => {         // a file was dropped on him: munch (the file is never opened)
+    const c = companionFor(e);
+    if (!c || !c.brain.perform(['eat', 'happy'])) return;
+    ctx.sfx(c, 'munch'); c.think('heart', 2.5);
+    note('files'); care('snack', c);
+  });
+  lw.wireIpc(ipcMain);
+  ipcMain.on('toy:press', (e) => toys.press(e.sender));
+  ipcMain.on('toy:release', (e) => toys.release(e.sender));
+
+  ipcMain.handle('ward:state', wcall(() => publicState()));
+  ipcMain.handle('ward:target', wcall((t) => { wardTarget = t === 'buddy' && buddyC ? 'buddy' : 'main'; return publicState(); }));
+  ipcMain.handle('ward:setForm', wcall((i) => { setForm(i, wardTarget); return publicState(); }));
+  ipcMain.handle('ward:setLook', wcall((l) => { setLook(l); return publicState(); }));
+  ipcMain.handle('ward:sandbox', wcall((on) => { setSandbox(!!on); return publicState(); }));
+  ipcMain.handle('ward:signature', wcall((form) => { setLook(signatureLook(A.wardrobe, form)); return publicState(); }));
+  ipcMain.handle('ward:undoDaily', wcall(() => {
+    const prev = progress.data.daily.prev;
+    if (prev) { setLook(prev); progress.data.daily.prev = null; }
+    return publicState();
+  }));
+  ipcMain.handle('ward:play', wcall((name) => (wardTarget === 'buddy' && buddyC ? buddyC : mainC).brain.preview(String(name))));
+  ipcMain.handle('ward:export', wcall((req) => exportImage(req)));
+  ipcMain.handle('ward:name', wcall((who, name) => { progress.setName(who, name); scheduleSave(); refreshLook(mainC); refreshMenus(); return publicState(); }));
+  ipcMain.handle('ward:load', wcall(async () => {
+    const r = await dialog.showOpenDialog(wardrobe, { title: 'Load look', defaultPath: path.join(ASSETS, 'looks'),
+      filters: [{ name: 'Look', extensions: ['json'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return { cancelled: true };
+    if (fs.statSync(r.filePaths[0]).size > 64 * 1024) throw new Error('Look file is too large.');
+    const l = parseLookText(fs.readFileSync(r.filePaths[0], 'utf8'), A.wardrobe);
+    if (!progress.unlocked(l.form)) throw new Error(`${A.wardrobe.forms[l.form].name} unlocks at level ${A.wardrobe.forms[l.form].level}. Turn on Sandbox to try it now.`);
+    setLook(l);
+    setForm(l.form, wardTarget);
+    return { state: publicState() };
+  }));
+  ipcMain.handle('ward:save', wcall(async (l) => {
+    const clean = parseLookText(JSON.stringify(l), A.wardrobe);
+    const r = await dialog.showSaveDialog(wardrobe, { title: 'Save look', defaultPath: `${A.wardrobe.forms[clean.form].name}-look.json`,
+      filters: [{ name: 'Look', extensions: ['json'] }] });
+    if (r.canceled || !r.filePath) return { cancelled: true };
+    fs.writeFileSync(r.filePath, JSON.stringify(clean, null, 2));
+    return { saved: r.filePath };
+  }));
+}
+
+// -------------------------------------------------------------------- lifecycle
+function quit() {
+  if (quitting) return;
+  quitting = true;
+  save();
+  clearInterval(breakTimer); dlWatcher?.close();
+  lw?.destroy(); toys?.stopAll(); fx?.destroy(); globalShortcut.unregisterAll();
+  tray?.destroy(); tray = null;
+  wardrobe?.destroy();
+  companions().forEach((c) => c.destroy());
+  app.quit();
+}
+
+function fail(msg) {
+  console.error('Volt cannot start:', msg);
+  if (!SMOKE) dialog.showErrorBox('Volt cannot start', msg);
+  app.exit(2);
+}
+
+if (!SMOKE && !app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => mainC && showPet());
+app.on('window-all-closed', (e) => e.preventDefault?.());
+app.on('before-quit', () => { if (!quitting) { quitting = true; save(); } });
+
+app.whenReady().then(() => {
+  try { A = loadAssets(process.env.VOLT_ASSETS || ASSETS); } catch (e) { return fail(e instanceof AssetError ? e.message : String(e)); }
+  Engine = require(A.engine);                      // our shipped renderer (pure drawing code)
+  progress = new Progress(path.join(app.getPath('userData'), 'volt-save.json'), A.wardrobe);
+  progress.load();
+  zoom = prefs().zoom;
+
+  mainC = new Companion(ctx, 'main');
+  const b = mainC.brain;
+  b.speed = prefs().speed; b.reducedMotion = prefs().reducedMotion; b.mood = progress.data.mood;
+  const p = progress.data.pos;
+  const d = p ? mainC.displayFor(p.x, p.y) : screen.getPrimaryDisplay();
+  mainC.applyScale(d, true);
+  const rgba = mainC.measure();
+  b.form = mainC.formName;
+  const sb = mainC.screenBounds(d);
+  b.bounds = sb;
+  const onAny = p && screen.getAllDisplays().some((x) => p.x >= x.bounds.x && p.x < x.bounds.x + x.bounds.width && p.y > x.bounds.y && p.y <= x.bounds.y + x.bounds.height);
+  b.place(onAny ? Math.min(Math.max(p.x, sb.left), sb.right) : sb.left + (sb.right - sb.left) * 0.75, sb.floor);
+
+  toys = new Toys(ctx);
+  fx = new Fx(ctx);
+  lw = createLanternwatch({
+    progress, A, fx, companions, main: () => mainC, buddy: () => buddyC, world: () => world, prefs, zoom: () => zoom, today, SMOKE,
+    secure, lockDown, scheduleSave, refreshMenus,
+    basicOk: () => !!mainC && !paused && !fullscreenHidden && !away && !quitting && !mainC.hidden,
+    // the existing features outrank ambient events (skipped, never queued)
+    busy: () => !!(toys.game || toys.ball || wish || wardrobe || journal || focusUntil || fx.celebrating || mainC.brain.anim === 'eat' || mainC.dragging),
+  });
+  wireIpc();
+  mainC.create();
+  if (progress.data.buddy.on) setBuddy(true);
+  tray = new Tray(trayIcon(rgba));
+  tray.setToolTip(`${nameOf()} · level ${progress.level}`);
+  tray.on('click', showPet);
+  refreshMenus();
+  pinTray(); setTimeout(pinTray, 5000);
+  if (prefs().breakReminders) setBreaks(true);
+  if (prefs().downloads) setDownloads(true);
+  if (process.argv.includes('--autostart-on')) setAutostart(true);   // used once by setup, same as the menu toggle
+  if (prefs().dailyOutfit) applyDailyOutfit();
+  setHotkeys(prefs().hotkeys);
+  tickSeasons();
+  const h = new Date().getHours();
+  if (!SMOKE && h >= 5 && h < 11) b.perform(['wake_up', 'stretch', 'yawn']);     // good morning
+
+  screen.on('display-metrics-changed', () => { lw.onDisplayChange(); companions().forEach((c) => c.applyScale(c.displayFor(c.brain.x, c.brain.y), true)); });
+  screen.on('display-added', () => lw.onDisplayChange());
+  screen.on('display-removed', () => { lw.onDisplayChange(); showPet(); });
+  powerMonitor.on('suspend', () => lw.cancelAll('suspend'));
+  powerMonitor.on('lock-screen', () => { lw.cancelAll('lock'); away = true; companions().forEach((c) => c.brain.awayNap()); });
+  powerMonitor.on('unlock-screen', () => { away = false; companions().forEach((c) => c.brain.welcomeBack()); });
+  powerMonitor.on('on-ac', () => mainC.brain.perform(['charge', 'sparkle']));
+  powerMonitor.on('on-battery', () => mainC.brain.perform(['look_up', 'confused']));
+  powerMonitor.on('resume', () => { lastTick = process.hrtime.bigint(); mainC.brain.perform(['wake_up', 'shake']); });
+
+  setInterval(tick, C.TICK_MS);
+  setInterval(save, 60_000);
+  if (SMOKE) require('./smoke').run({
+    app, get pet() { return mainC.win; }, get wardrobe() { return wardrobe; }, get tray() { return tray; },
+    get brain() { return mainC.brain; }, get fx() { return fx; }, get journal() { return journal; }, openJournal, whistle, doTrick, tickWish, grantWish, tickSeasons, celebrateBig,
+    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get toys() { return toys; },
+    world: () => world, senseWorld, progress, A, Engine,
+    boundsFor: (d) => mainC.screenBounds(d), displayFor: (x, y) => mainC.displayFor(x, y),
+    setClickThrough, setPaused, setZoom, resetPosition, setLook, setForm, setSandbox, setBuddy, openWardrobe,
+    onPress: () => mainC.onPress(), onRelease: () => mainC.onRelease(world), command: (w) => command(mainC, w),
+    petMenu: () => petMenu(mainC), trayMenu, quit, exportImage, applyDailyOutfit,
+    state: () => ({ paused, clickThrough, zoom, px: mainC.px, fullscreenHidden }),
+  });
+});

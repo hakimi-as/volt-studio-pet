@@ -1,0 +1,218 @@
+{
+  "slots": [
+    "Head",
+    "Face",
+    "Neck",
+    "Armor",
+    "Back",
+    "Aura"
+  ],
+  "catalog": [
+    [
+      "Bare",
+      "Solar halo",
+      "Moon arc",
+      "Royal crown",
+      "Songkok",
+      "Witch hat",
+      "Street cap",
+      "Sprout",
+      "Party hat"
+    ],
+    [
+      "Bare",
+      "Pulse visor",
+      "Shades",
+      "Monocle",
+      "Blush",
+      "Eye patch",
+      "Bandage",
+      "Star lens",
+      "Headset"
+    ],
+    [
+      "Bare",
+      "Red scarf",
+      "Pearls",
+      "Moon chain",
+      "War cord",
+      "Sun pendant",
+      "Bell",
+      "Bow tie",
+      "Fur collar"
+    ],
+    [
+      "Bare",
+      "Citadel",
+      "Night racer",
+      "Jade scale",
+      "Shogun",
+      "Seraph",
+      "Street jacket",
+      "Ranger",
+      "Frostguard"
+    ],
+    [
+      "Bare",
+      "Katana",
+      "Satchel",
+      "Twin pennants",
+      "Rose cape",
+      "Rocket pack",
+      "Frost lance",
+      "Banner",
+      "Sun shield"
+    ],
+    [
+      "Bare",
+      "Speed",
+      "Storm",
+      "Embers",
+      "Wisps",
+      "Bubbles",
+      "Sunlight",
+      "Hearts",
+      "Snow"
+    ]
+  ],
+  "pigments": [
+    "Original",
+    "Ruby",
+    "Gold",
+    "Jade",
+    "Glacier",
+    "Violet",
+    "Rose",
+    "Silver"
+  ],
+  "forms": [
+    {
+      "name": "Volt",
+      "stage": "Infant",
+      "level": 1,
+      "ability": "The first spark",
+      "description": "A curious little dragon with a habit of falling asleep on the taskbar.",
+      "signature": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "scale": 1
+    },
+    {
+      "name": "Dash",
+      "stage": "Juvenile",
+      "level": 5,
+      "ability": "Static sprint",
+      "description": "A cobalt runner with a split crest. Give him a trail to chase and he forgets to stop.",
+      "signature": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1
+      ],
+      "scale": 1.1
+    },
+    {
+      "name": "Striker",
+      "stage": "Teen",
+      "level": 12,
+      "ability": "Overdrive",
+      "description": "Aerial acrobat with swept horns and blade-shaped flight feathers. Loves to race the cursor.",
+      "signature": [
+        0,
+        1,
+        0,
+        2,
+        0,
+        0
+      ],
+      "scale": 1.22
+    },
+    {
+      "name": "Bastion",
+      "stage": "Adult",
+      "level": 20,
+      "ability": "Thunder guard",
+      "description": "A basalt guardian with curled ram horns. He plants his feet and keeps watch during focus time.",
+      "signature": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        2
+      ],
+      "scale": 1.42
+    },
+    {
+      "name": "Ronin",
+      "stage": "Adult",
+      "level": 20,
+      "ability": "Scarlet flash",
+      "description": "A wandering duelist. Scarlet horns and a windblown silver mane mark his path.",
+      "signature": [
+        0,
+        0,
+        4,
+        4,
+        1,
+        3
+      ],
+      "scale": 1.38
+    },
+    {
+      "name": "Nox",
+      "stage": "Adult",
+      "level": 20,
+      "ability": "Moonwalk",
+      "description": "A midnight companion with torn nebula wings. His wisps drift along the screen after dark.",
+      "signature": [
+        2,
+        0,
+        3,
+        0,
+        0,
+        4
+      ],
+      "scale": 1.36
+    },
+    {
+      "name": "Tide",
+      "stage": "Adult",
+      "level": 20,
+      "ability": "Tidal pulse",
+      "description": "A reef dragon with coral antlers and tidal fins. Collects pearls and nudges you to take breaks.",
+      "signature": [
+        0,
+        0,
+        2,
+        0,
+        0,
+        5
+      ],
+      "scale": 1.37
+    },
+    {
+      "name": "Zenith",
+      "stage": "Legend",
+      "level": 35,
+      "ability": "Solar eclipse",
+      "description": "The sky opens for a six-winged dragon. Every path can reach this form.",
+      "signature": [
+        1,
+        0,
+        5,
+        5,
+        0,
+        6
+      ],
+      "scale": 1.5
+    }
+  ]
+}
