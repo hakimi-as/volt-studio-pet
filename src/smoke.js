@@ -263,6 +263,32 @@ async function run(x) {
       x.setSeasonal(false);
       check('unticking Seasonal effects stops snow at once, even while paused', x.fx.snow === false);
       x.setPaused(false); x.setSeasonal(true);
+      // The Living Legend: both menus, sandboxed window, look import, no writes to the pet's save, stunts cancel cleanly
+      {
+        check('Living Legend and Desktop stunts are in the pet and tray menus', ['The Living Legend…', 'Desktop stunts'].every((n) => labels(x.petMenu()).includes(n) && labels(x.trayMenu()).includes(n)));
+        x.flushSave?.(); const saveFile = path.join(app.getPath('userData'), 'volt-save.json');
+        await wait(1700); const before = fs.readFileSync(saveFile, 'utf8');
+        x.openHaven();
+        const hw = x.haven, wc = hw.webContents;
+        await until(() => !wc.isLoading(), 15000); await wait(1500);
+        const wp = wc.getLastWebPreferences();
+        check('Legend window is sandboxed, isolated and in its own session', wp.sandbox && wp.contextIsolation && !wp.nodeIntegration && wc.session !== x.main.win.webContents.session);
+        const r = await wc.executeJavaScript('(async()=>({req:typeof require,proc:typeof process,p:await window.haven.profile(),ls:Object.keys(localStorage)}))()');
+        check('Legend imports the desktop look through its preload only', r.req === 'undefined' && r.proc === 'undefined' && r.p && r.p.form === progress.data.form && r.p.look.length === 6, JSON.stringify(r.p));
+        const err = await wc.executeJavaScript('document.title + "|" + !!document.querySelector("canvas")');
+        check('Legend window renders its scene', /Living Legend/.test(err) && err.endsWith('true'), err);
+        await wait(1700);
+        check('opening Legend never writes into the pet save', fs.readFileSync(saveFile, 'utf8') === before && r.ls.every((k) => k.startsWith('volt.livinglegend')), r.ls.join());
+        if (process.env.VOLT_CAPTURE) { hw.setSize(1430, 940); await wait(4000); await capture(hw, 'legend-home'); }
+        hw.close(); await until(() => !x.haven, 3000);
+        const main = x.main, x0 = main.brain.x;
+        x.stuntStart(0);
+        const started = !!x.stunt && !!main.script;
+        await wait(1200);
+        x.petMenu().items.find((it) => it.label === 'Desktop stunts').submenu.items.find((it) => it.label === 'End stunt').click();
+        await wait(300);
+        check('a desktop stunt starts and End stunt restores Volt', started && !x.stunt && !main.script && Math.abs(main.brain.x - x0) < 2, JSON.stringify({ started, x0, x: main.brain.x }));
+      }
       check('Lanternwatch is off by default and adds nothing', !L.enabled && !x.fx.lantern && !main.script && !main.tint && labels(x.petMenu()).includes('Lanternwatch') && !lw.canPeek(main));
       const xp0 = progress.data.xp, look0 = JSON.stringify(progress.data.looks), form0 = progress.data.form;
       lw.setEnabled(true);

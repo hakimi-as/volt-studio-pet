@@ -924,7 +924,7 @@ app.whenReady().then(() => {
   if (SMOKE) require('./smoke').run({
     app, get pet() { return mainC.win; }, get wardrobe() { return wardrobe; }, get tray() { return tray; },
     get brain() { return mainC.brain; }, get fx() { return fx; }, get journal() { return journal; }, openJournal, whistle, doTrick, tickWish, grantWish, tickSeasons, celebrateBig,
-    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setSeasonal, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get toys() { return toys; },
+    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setSeasonal, openHaven, stuntStart, get haven() { return havenWin; }, get stunt() { return stunt; }, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get toys() { return toys; },
     world: () => world, senseWorld, progress, A, Engine,
     boundsFor: (d) => mainC.screenBounds(d), displayFor: (x, y) => mainC.displayFor(x, y),
     setClickThrough, setPaused, setZoom, resetPosition, setLook, setForm, setSandbox, setBuddy, openWardrobe,

@@ -1,12 +1,12 @@
 # Volt Studio: a dragon desktop companion for Windows
 
-**Expansion preview** · See [The Living Legend](LIVING_LEGEND.md) for the new adventures, standalone builder and desktop controls. The Windows release instructions below refer to the original project.
-
 ![Volt's Thunderheart limit break in the Lanternwatch theatre](docs/images/banner-thunderheart.png)
 
 Volt is a small pixel-art dragon who lives on your Windows desktop. He walks along the taskbar, climbs onto your windows, naps when you're away and celebrates when you come back. You can feed him, play with him, dress him, teach him tricks and watch him evolve through eight forms.
 
 **Lanternwatch** is an optional expansion, off by default. With it on, Volt peeks in from screen edges, his scales shift colour, and a tiny realm sits on your taskbar. Now and then, monsters attack the lantern he guards. The **Cataclysm** update brings the full battle renderer: four bosses, four guardian allies, a Prism Ward counter, Chain Arc, the Beacon squad and eight different limit breaks, one per form.
+
+**The Living Legend** is a new playable adventure that opens in its own window. It brings 12 three-phase bosses, a sanctuary to explore, a story with three endings, an outfit studio and desktop stunts for the real pet.
 
 Everything runs locally. There are no accounts, no cloud and no network requests, and the app never logs what you type.
 
@@ -19,14 +19,15 @@ Everything runs locally. There are no accounts, no cloud and no network requests
 3. [Run from source](#run-from-source)
 4. [Living with Volt](#living-with-volt)
 5. [Lanternwatch and Cataclysm](#lanternwatch-and-cataclysm)
-6. [Settings, privacy and safety](#settings-privacy-and-safety)
-7. [Your save and how to roll back](#your-save-and-how-to-roll-back)
-8. [Build the installer](#build-the-installer)
-9. [Tests](#tests)
-10. [How it works](#how-it-works)
-11. [Project layout](#project-layout)
-12. [Art pipeline](#art-pipeline)
-13. [Troubleshooting](#troubleshooting)
+6. [The Living Legend](#the-living-legend)
+7. [Settings, privacy and safety](#settings-privacy-and-safety)
+8. [Your save and how to roll back](#your-save-and-how-to-roll-back)
+9. [Build the installer](#build-the-installer)
+10. [Tests](#tests)
+11. [How it works](#how-it-works)
+12. [Project layout](#project-layout)
+13. [Art pipeline](#art-pipeline)
+14. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -53,6 +54,10 @@ Every image here is a capture of the real app. The smoke test produces them (see
 **A battle in the theatre**, with the Prism Ward catching Vector Talon's rail burst:
 
 ![Theatre battle](docs/images/theatre-battle.png)
+
+**The Living Legend.** The adventure window wears whatever look the desktop dragon has on.
+
+![The Living Legend home screen](docs/images/legend-home.png)
 
 **Wardrobe and journal**
 
@@ -226,6 +231,44 @@ Lanternwatch steps aside for anything else that's going on:
 
 ---
 
+## The Living Legend
+
+A full adventure in its own window. Open it from right-click (or the tray) ▸ **The Living Legend…**. It reads your desktop dragon's form, outfit and dye when it opens. It never changes the desktop pet's save, XP, outfits or unlocks.
+
+| Section | What's there |
+|---|---|
+| **Home** | Lantern Haven. Pet, feed, play and dream. Volt builds a personality from eight traits and picks hobbies. Summon an invasion, or turn on surprise raids while Home is open. |
+| **Sanctuary** | 12 stops. Mine shards in the Crystal Caverns, forge gear, grow a garden, cook regional recipes and send scouts through the gate. |
+| **Ascension** | An outfit studio: 8 forms, 6 gear slots, 8 pigments and 14 effect variants, including Baju Melayu, silat, nasi lemak and Raya lanterns. Export a PNG, a 16-frame loop GIF, an 8-pose sprite strip, or a small "visitor" file to share your look. |
+| **Calamities** | 12 three-phase bosses. Pick a form and a guardian, then fight in Auto or Manual. |
+| **Guardians** | Friendships with Pip, Kiko, Momo and Luma, each with its own relay effect. |
+| **The Shadow** | The story, in seven scenes. Each generation reaches one of three endings, and an heir keeps the collection. **Preview cinematic** shows the finale without rewards. |
+| **World events, Playground, Sky sprint** | 12 encounters, 12 stunts and a jump game (Space or tap). |
+| **Journal** | Titles, name, diary, trophies, portraits, ancestors, and **Back up / Restore adventure**. |
+
+**Battle controls** (Manual mode):
+
+| Key | Move |
+|---|---|
+| **1 · Arc** | Lands about 0.25 s after the press. Striking in the last 0.17 s before an enemy hit, with no ward up, causes a clash. |
+| **2 · Ward** (or click the scene) | Guards up to 0.83 s before impact. The last 0.245 s is a perfect parry. |
+| **3 · Fusion** | Costs 32 charge. Teams up with your guardian, with a bonus when the form and boss match (Conduct, Steam veil, Wildfire, Eclipse, Time fracture). |
+| **4 · Limit** | Needs 100 charge. Low health can trigger one last stand. |
+
+**P** pauses and **Esc** returns home. **Less motion** removes camera jolts and heavy effects. Sound is off until you turn it on. The last battle can be replayed, and replays never give rewards.
+
+**Desktop stunts.** Right-click ▸ **Desktop stunts** makes the real pet perform a 6-second routine on your desktop. Some routines use window tops or cross to a second monitor with the same scaling. Click him or choose **End stunt** to stop. Stunts don't run while he's paused, dragged, hidden or in focus mode, during fullscreen apps or Lanternwatch battles, or with Reduced motion on.
+
+**Saves.** The adventure keeps its own save in a separate browser storage area (`volt.livinglegend.v1`), apart from `volt-save.json`. Use **Journal ▸ Back up adventure** to keep a copy.
+
+**Play it in a browser.** `npm run legend:build` writes `Volt_Legend.html`, a single offline file with all the art inside. Open it in Chrome or Edge. The browser copy has its own save, so use Back up / Restore to move progress between it and the app.
+
+More detail is in [LIVING_LEGEND.md](LIVING_LEGEND.md). The kit's original test notes are in [VERIFICATION.md](VERIFICATION.md).
+
+> The Living Legend is in the source on `main`. The current installer (1.1.1) doesn't include it yet. Run from source with `npm start` to play it.
+
+---
+
 ## Settings, privacy and safety
 
 - **Everything is off until you turn it on:** reminders, Start with Windows, sound, Lanternwatch and surprise invasions.
@@ -280,6 +323,7 @@ test_volt.bat     :: both
 - **Engine:** the sprite engine matches the atlas pixel for pixel. All 8 forms, 72 actions, 8 frames and every wardrobe item are checked.
 - **Behaviour:** timing, drag, fall and bounce, edges, flights and personalities. A randomised 4-hour run stays in bounds.
 - **Progress and saves:** levels, XP cooldowns, save, load, backup and tamper handling, and look validation.
+- **The Living Legend** (`test/legend.test.js`): 12 bosses × 8 forms × 4 guardians in auto battles with exact replays, manual and auto attacks mixed, last stands and retreat, timed guard and clash, fusion reactions, progression, and save and visitor validation.
 - **Lanternwatch and Cataclysm** (`test/lanternwatch.test.js`):
   - Every boss falls to auto-defence for all 8 forms, with and without a friend.
   - The kit's exact timings: ward, arc, beacon, finisher, pause and cooldowns.
@@ -295,7 +339,7 @@ test_volt.bat     :: both
   - The colour mask never touches the outfit.
   - Old and invalid saves, a corrupt save versus the backup, and brain script mode.
 
-**Smoke test** (`src/smoke.js`, about 95 checks, all on a throwaway profile):
+**Smoke test** (`src/smoke.js`, 103 checks, all on a throwaway profile):
 - Window flags, the click mask, drag, tray recovery, resizing, forms and the wardrobe.
 - Lanternwatch peeks at all 8 edges stay inside the work area.
 - The colour reaches the renderer while the save stays unchanged.
@@ -305,6 +349,12 @@ test_volt.bat     :: both
 - The theatre keys work, and the theatre stays at a whole-number scale.
 - Theatre frame pacing is printed.
 - The instant off switch works, and nothing steals focus.
+- Unticking Seasonal effects stops the snow at once, even while paused.
+- The Living Legend:
+  - Both menus have its entries.
+  - The window is sandboxed, in its own session, and imports the desktop look.
+  - Opening it never writes to the pet's save.
+  - A desktop stunt starts, and End stunt puts Volt back.
 
 Set `VOLT_CAPTURE=<folder>` before the smoke test to save the screenshots used in this README.
 
@@ -342,7 +392,11 @@ src/
     combat.js        Cataclysm battle renderer    render.js      home scenes, island, routing
     peek.js          edge-peek geometry (pure)    palette.js     living-colour mask
     theatre.*        the focused theatre window   sound.js       synthesized battle sounds
-assets/              engine, atlas, wardrobe, looks, lanternwatch art
+  legend/
+    lore.js          data, save validation, combat simulation, replay
+    app.js, draw.js, light.js, gif.js, index.html   the adventure window
+    dance.js, props.js   desktop stunt routes and props        preload.js   reads the desktop look only
+assets/              engine, atlas, wardrobe, looks, lanternwatch and legend art
 art-source/          original artwork (not shipped)
 tools/               icon and art tools (not shipped)
 test/                unit tests and fixtures (not shipped)
