@@ -141,13 +141,13 @@ let frameAt = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   const L = lanternLayer();
-  const busy = rockets.length || sparks.length || scene.countdownTo > Date.now() || L?.view === 'strip';
+  const busy = stuntFx || rockets.length || sparks.length || scene.countdownTo > Date.now() || L?.view === 'strip';
   if (now - frameAt < (busy ? 33 : scene.snow ? 50 : 80)) return;   // snow alone 20 fps, pocket realm alone ~12 fps: low GPU cost
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now; frameAt = now;
   stepSnow(dt); stepFireworks(dt, now);
   ctx.clearRect(0, 0, W, H);
-  drawLantern(); drawSnow(); drawFireworks(); drawCountdown();
+  drawLantern(); drawSnow(); drawFireworks(); drawCountdown(); drawStunt(ctx);
 }
 requestAnimationFrame(loop);
 window.fx.onScene((s) => { scene = s; });

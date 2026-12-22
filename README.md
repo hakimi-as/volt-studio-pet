@@ -1,5 +1,7 @@
 # Volt Studio: a dragon desktop companion for Windows
 
+**Expansion preview** · See [The Living Legend](LIVING_LEGEND.md) for the new adventures, standalone builder and desktop controls. The Windows release instructions below refer to the original project.
+
 ![Volt's Thunderheart limit break in the Lanternwatch theatre](docs/images/banner-thunderheart.png)
 
 Volt is a small pixel-art dragon who lives on your Windows desktop. He walks along the taskbar, climbs onto your windows, naps when you're away and celebrates when you come back. You can feed him, play with him, dress him, teach him tricks and watch him evolve through eight forms.

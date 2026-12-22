@@ -161,6 +161,7 @@ function tick() {
     if (formName() === 'Nox' && (h >= 21 || h < 6) && !progress.data.diary[today()]?.noxNights) note('noxNights');
   }
   if (fullscreenHidden) return;
+  stuntTick(dt);
   lw?.tick(dt);                                   // Lanternwatch shares this one clock
   for (const c of companions()) c.tick(dt, world);
   toys.tick(dt);
@@ -563,6 +564,68 @@ function friendMenu() {
   ];
 }
 
+// Living Legend is opt-in. No mutation of the existing save format or original combat rules.
+const LegendBook=require('./legend/lore')
+const {route:stuntRoute}=require('./legend/dance')
+let havenWin=null,stunt=null
+function openHaven(){
+ if(havenWin){havenWin.show();havenWin.focus();return}
+ const a=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+ havenWin=new BrowserWindow({width:Math.min(1430,a.width),height:Math.min(940,a.height),minWidth:360,minHeight:510,
+ title:'Volt • The Living Legend',backgroundColor:'#0a0d1a',autoHideMenuBar:true,
+ webPreferences:{...secure('legend/preload.js'),backgroundThrottling:true,partition:'persist:volt-living-legend'}})
+ lockDown(havenWin)
+ havenWin.on('closed',()=>{havenWin=null})
+ havenWin.loadFile(path.join(__dirname,'legend','index.html'))
+}
+function availableStunt(){
+ return !!mainC?.win&&!mainC.hidden&&!mainC.dragging&&!paused&&!fullscreenHidden&&!away&&!quitting&&!focusUntil&&!lw?.battle&&!lw?.theatre&&!toys?.game&&!toys?.ball&&!fx?.celebrating
+}
+function stuntStart(i){
+ if(!availableStunt()||mainC.script)return
+ if(prefs().reducedMotion){mainC.brain.perform(['look_up','happy']);return}
+ const br=mainC.brain,d=mainC.displayFor(br.x,br.y)
+ if(mainC.startStage({x:br.x,y:br.y,onEnd:()=>{
+ stunt=null
+ for(const win of fx.wins.values())if(!win.isDestroyed())win.webContents.send('legend:stunt',null)
+ fx.stunt=false
+ if(!quitting)fx.sync()
+ }})){
+ stunt={i,age:0,d:d.id,script:mainC.script}
+ fx.stunt=true;fx.sync(world.surfaces)
+ }
+}
+function stuntTick(dt){
+ if(!stunt)return
+ const screens=screen.getAllDisplays()
+ let d=screens.find(v=>v.id===stunt.d)
+ if(mainC.script!==stunt.script)return
+ if(!d||!availableStunt()||prefs().reducedMotion||stunt.age>=6)return mainC.endScript('done')
+ stunt.age+=Math.min(.1,dt)
+ const i=stunt.i,p=stunt.age/6
+ // Keep the script at one physical scale. EndScript restores the starting floor.
+ if(i===1&&p>=.5&&!stunt.crossed){
+  stunt.crossed=true
+  const target=screens.find(other=>other.id!==d.id&&other.scaleFactor===d.scaleFactor)
+  if(target){
+   const old=fx.wins.get(d.id)
+   if(old&&!old.isDestroyed())old.webContents.send('legend:stunt',null)
+   stunt.d=stunt.script.displayId=target.id
+   d=target
+  }
+ }
+ const wa=d.workArea,s=mainC.px
+ const at=stuntRoute(i,p,wa,world.surfaces,world.cursor,s)
+ mainC.setStage(at.x,at.y,at.pose,at.dir)
+ const w=fx.wins.get(stunt.d)
+ if(w&&!w.isDestroyed()&&!w.webContents.isLoading())w.webContents.send('legend:stunt',{i,p,s,x:at.x-wa.x,y:at.y-wa.y})
+}
+function legendMenus(){
+ return [{label:'The Living Legend…',click:openHaven},{label:'Desktop stunts',submenu:[
+ ...LegendBook.modes.map((label,i)=>({label,click:()=>stuntStart(i)})),
+ {type:'separator'},{label:'End stunt',click:()=>{if(stunt)mainC.endScript('cancel')}}]}]
+}
+
 function petMenu(c = mainC) {
   const L = progress.level;
   return Menu.buildFromTemplate([
@@ -582,6 +645,7 @@ function petMenu(c = mainC) {
       label: progress.unlocked(i) ? f.name : `${f.name} (level ${f.level})`, type: 'radio',
       checked: i === progress.data.form, enabled: progress.unlocked(i), click: () => setForm(i) })) }] : []),
     { label: 'Friend', submenu: friendMenu() },
+    ...legendMenus(),
     { label: 'Lanternwatch', submenu: lw.menu() },
     { label: 'Developer: actions', submenu: groupedActions(c) },
     { label: 'Developer: effects', submenu: [
@@ -618,6 +682,7 @@ function trayMenu() {
       { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
     ] },
     { label: 'Friend', submenu: friendMenu() },
+    ...legendMenus(),
     { label: 'Lanternwatch', submenu: lw.menu() },
     { type: 'separator' },
     ...settingsItems(),
@@ -720,6 +785,11 @@ const wcall = (fn) => async (e, ...args) => {
 };
 
 function wireIpc() {
+  ipcMain.handle('legend:profile',e=>{
+    if(!havenWin||e.sender!==havenWin.webContents||e.senderFrame!==e.sender.mainFrame)return null
+    const active=mainC.look()
+    return {tag:nameOf(),form:progress.data.form,look:active.gear.slice(),dye:active.dye,skin:-1,vest:-1,quiet:prefs().reducedMotion}
+  })
   ipcMain.on('pet:hit', (e, over) => { const c = companionFor(e); if (c && !clickThrough) c.win.setIgnoreMouseEvents(!over && !c.press, { forward: true }); });
   ipcMain.on('pet:press', (e) => { const c = companionFor(e); if (c && !paused && !clickThrough) c.onPress(); });
   ipcMain.on('pet:release', (e) => companionFor(e)?.onRelease(world));

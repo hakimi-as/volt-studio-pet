@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; script-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">
+<title>Volt • The Living Legend</title>
+<link rel="stylesheet" href="legend.css"></head><body>
+<main>
+<header><div class="logo"><svg width="34" height="41" viewBox="0 0 32 40"><path fill="#ffeaa0" d="M12 1h19L19 15h11L3 39l8-19H1z"/><path fill="#ff983c" d="m3 39 13-23 14-1z"/></svg>VOLT<span>THE LIVING LEGEND</span></div>
+<div class="row tools"><button id="quiet">Motion</button><button id="audio">Sound off</button><button id="pause">Ⅱ Pause</button></div></header>
+<nav id="nav"></nav>
+<div class="grid">
+<section><div class="title"><div><div class="micro" id="over">FLOATING ISLES</div><h1 id="title">Lantern Haven</h1></div><div class="pill" id="bond">♥ 0</div></div>
+<div class="frame"><canvas id="screen" width="640" height="360" aria-label="Animated Volt adventure"></canvas><canvas id="gl" width="640" height="360" hidden></canvas><div id="loading">Summoning Volt…</div></div>
+<div class="row bar" id="bar"></div>
+<div id="message" role="status">Welcome home. Tap Volt to say hello.</div>
+</section>
+<aside><div class="ledger" id="ledger"></div><div id="panel"></div></aside>
+</div>
+<footer><span>✦ &nbsp; VOLT STUDIO &nbsp; / &nbsp; LEGEND</span><span id="saved">Offline · Local progress</span></footer>
+</main>
+<script src="../../assets/engine/VoltEngine.js"></script>
+<script src="../../assets/lanternwatch/combat-sheet.js"></script>
+<script src="../lanternwatch/combat.js"></script>
+<script src="lore.js"></script><script src="draw.js"></script><script src="light.js"></script><script src="gif.js"></script><script src="app.js"></script>
+</body></html>
