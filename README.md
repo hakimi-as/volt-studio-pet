@@ -89,7 +89,7 @@ Volt lives directly on your desktop, above the taskbar. Everything below is tran
 
 ### Option A: the installer (no Node.js needed)
 
-1. Download `Volt-Setup-1.1.1.exe` from the repository's **Releases** page, or build it yourself (see [Build the installer](#build-the-installer)).
+1. Download `Volt-Setup-1.2.0.exe` from the repository's **Releases** page, or build it yourself (see [Build the installer](#build-the-installer)).
 2. Run it. The installer isn't code-signed, so Windows SmartScreen shows **"Windows protected your PC"**. Choose **More info ▸ Run anyway**.
 3. Pick an install folder. The installer adds Start menu and desktop shortcuts named **Volt**.
 4. Volt appears above your taskbar. His icon is in the tray, next to the clock.
@@ -283,7 +283,7 @@ A full adventure in its own window. Open it from right-click (or the tray) ▸ *
 
 More detail is in [LIVING_LEGEND.md](LIVING_LEGEND.md). The kit's original test notes are in [VERIFICATION.md](VERIFICATION.md).
 
-> The Living Legend is in the source on `main`. The current installer (1.1.1) doesn't include it yet. Run from source with `npm start` to play it.
+> The Living Legend is included from version 1.2.0 onwards.
 
 ---
 
@@ -321,7 +321,7 @@ npm install
 npm run dist:staging
 ```
 
-This writes `dist-staging\Volt-Setup-1.1.1.exe`, an NSIS installer that doesn't need Node.js. `npm run dist` builds into `dist\installer\` instead.
+This writes `dist-staging\Volt-Setup-1.2.0.exe`, an NSIS installer that doesn't need Node.js. `npm run dist` builds into `dist\installer\` instead.
 
 `npm run package` builds a portable folder, `dist\Volt-win32-x64\Volt.exe`.
 
