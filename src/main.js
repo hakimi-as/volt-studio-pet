@@ -81,7 +81,7 @@ function refreshLook(c) {
 // -------------------------------------------------------------------- shared services for companions & toys
 const ctx = {
   get A() { return A; }, get Engine() { return Engine; }, get progress() { return progress; },
-  prefs, zoom: () => zoom, clickThrough: () => clickThrough, secure, lockDown, scheduleSave,
+  prefs, zoom: () => zoom, clickThrough: () => clickThrough, secure, lockDown, scheduleSave, refreshMenus: () => refreshMenus(),
   main: () => mainC,
   care: (action, c) => care(action, c),
   event: (c, name) => onBrainEvent(c, name),
@@ -417,11 +417,28 @@ function setClickThrough(on) {
 function setZoom(z) {
   zoom = z; prefs().zoom = z;
   companions().forEach((c) => c.applyScale(c.displayFor(c.brain.x, c.brain.y), true));
+  lw.onZoom();
   scheduleSave(); refreshMenus();
 }
 function setPref(k, v) { prefs()[k] = v; scheduleSave(); refreshMenus(); }
 // applied at once: the season tick doesn't run while paused, and preview snow must not outlive the switch
 function setSeasonal(on) { setPref('seasonal', on); if (!on) previewSnow = false; tickSeasons(); }
+// Windows can sink a no-activate topmost window under an app that comes to the front (seen with Photos and Explorer):
+// re-assert topmost and raise the dragons whenever the foreground window changes, or if the flag was dropped. Runs while paused too.
+let lastForeground = '';
+function showMenuFrom(win, menu) {
+  // a menu owned by a window that can't take focus can open behind other apps: hand it focus just for the menu
+  win.setFocusable(true); win.focus();
+  menu.popup({ window: win, callback: () => { if (!win.isDestroyed()) { win.setFocusable(false); win.blur(); } } });
+}
+function keepOnTop() {
+  if (!prefs().alwaysOnTop) return;
+  const pets = companions().filter((c) => c.win && !c.win.isDestroyed() && !c.hidden && c.win.isVisible());
+  const fg = winapi.foregroundId(), lost = pets.some((c) => !c.win.isAlwaysOnTop());
+  if (fg === lastForeground && !lost) return;
+  lastForeground = fg;
+  for (const c of pets) { c.win.setAlwaysOnTop(true, 'screen-saver'); c.win.moveTop(); }
+}
 function setOnTop(on) { setPref('alwaysOnTop', on); companions().forEach((c) => c.win?.setAlwaysOnTop(on, 'screen-saver')); }
 function setReduced(on) { setPref('reducedMotion', on); companions().forEach((c) => { c.brain.reducedMotion = on; }); }
 function setSandbox(on) {
@@ -631,13 +648,12 @@ function petMenu(c = mainC) {
   return Menu.buildFromTemplate([
     { label: `${nameOf(c.role)}${progress.data.names[c.role] ? ` the ${c.formName}` : ''} · level ${L} · ${progress.data.xp}/${xpForLevel(L + 1)} XP · mood ${Math.round(c.brain.mood)}`, enabled: false },
     ...(wish && c === mainC ? [{ label: `Wishes for ${WISHES[wish.kind][0]}`, enabled: false }] : []),
+    ...stopGameItems(),
     { type: 'separator' },
-    ...[['Feed', 'feed'], ['Drink', 'drink'], ['Play', 'play'], ['Read', 'read'], ['Music', 'music'],
-      ['Charge', 'charge'], ['Lightning breath', 'lightning_breath']].map(([label, w]) => ({ label, click: () => command(c, w) })),
-    { label: 'Games', submenu: [
-      { label: 'Catch the sparks', enabled: !toys.game, click: startSparks },
-      { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
-    ] },
+    // grouped so the whole menu fits a 1024×576 screen without scroll arrows (Windows draws it; its text size follows Windows)
+    { label: 'Care', submenu: [['Feed', 'feed'], ['Drink', 'drink'], ['Play', 'play'], ['Read', 'read'], ['Music', 'music'],
+      ['Charge', 'charge'], ['Lightning breath', 'lightning_breath']].map(([label, w]) => ({ label, click: () => command(c, w) })) },
+    { label: 'Games', submenu: gameItems() },
     { type: 'separator' },
     { label: 'Wardrobe…', click: () => openWardrobe(c.role) },
     { label: 'Journal…', click: openJournal },
@@ -647,6 +663,9 @@ function petMenu(c = mainC) {
     { label: 'Friend', submenu: friendMenu() },
     ...legendMenus(),
     { label: 'Lanternwatch', submenu: lw.menu() },
+    { type: 'separator' },
+    { label: 'Settings', submenu: [...settingsItems(), check('Sandbox (unlock every look)', prefs().sandbox, setSandbox)] },
+    { label: 'Developer', submenu: [
     { label: 'Developer: actions', submenu: groupedActions(c) },
     { label: 'Developer: effects', submenu: [
       check('Snow', previewSnow, (v) => { previewSnow = v; tickSeasons(); }),
@@ -655,9 +674,7 @@ function petMenu(c = mainC) {
       { label: 'Evolution glow', click: () => evolve(c, true) },
       { label: 'Make a wish', click: () => { wish = null; nextWishAt = 0; tickWish(); } },
     ] },
-    { type: 'separator' },
-    ...settingsItems(),
-    check('Sandbox (unlock every look)', prefs().sandbox, setSandbox),
+    ] },
     { type: 'separator' },
     { label: 'Hide to tray', click: () => companions().forEach((x) => x.setHidden(true)) },
     { label: 'Reset position', click: resetPosition },
@@ -665,6 +682,19 @@ function petMenu(c = mainC) {
   ]);
 }
 
+function gameItems() {
+  return [
+    { label: 'Catch the sparks', enabled: !toys.game, click: startSparks },
+    { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
+  ];
+}
+/** A running game is stopped from the top of the menu, not from inside Games. */
+function stopGameItems() {
+  return [
+    ...(toys.game ? [{ label: 'Stop catch the sparks', click: () => { toys.cancelSparks(); refreshMenus(); } }] : []),
+    ...(toys.ball ? [{ label: 'Stop fetch (put the ball away)', click: toggleBall }] : []),
+  ];
+}
 function groupedActions(c) {
   const groups = {};
   for (const [name, clip] of Object.entries(A.clips)) (groups[clip.group] ||= []).push({
@@ -677,10 +707,8 @@ function trayMenu() {
     { label: 'Show Volt', click: showPet },
     { label: 'Wardrobe…', click: () => openWardrobe('main') },
     { label: 'Journal…', click: openJournal },
-    { label: 'Games', submenu: [
-      { label: 'Catch the sparks', enabled: !toys.game, click: startSparks },
-      { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
-    ] },
+    ...stopGameItems(),
+    { label: 'Games', submenu: gameItems() },
     { label: 'Friend', submenu: friendMenu() },
     ...legendMenus(),
     { label: 'Lanternwatch', submenu: lw.menu() },
@@ -715,7 +743,7 @@ function pinTray() {
 function openWardrobe(target = 'main') {
   wardTarget = target === 'buddy' && buddyC ? 'buddy' : 'main';
   if (wardrobe) { wardrobe.show(); wardrobe.focus(); wardrobe.webContents.send('state', publicState()); return; }
-  wardrobe = new BrowserWindow({ width: 1040, height: 760, minWidth: 880, minHeight: 640, title: 'Volt wardrobe',
+  wardrobe = new BrowserWindow({ ...fitWindow(1040, 760, 640, 440), title: 'Volt wardrobe',
     autoHideMenuBar: true, backgroundColor: '#14112b', webPreferences: secure('wardrobe-preload.js') });
   lockDown(wardrobe);
   wardrobe.loadFile(path.join(__dirname, 'wardrobe.html'));
@@ -724,7 +752,7 @@ function openWardrobe(target = 'main') {
 
 function openJournal() {
   if (journal) { journal.show(); journal.focus(); pushState(); return; }
-  journal = new BrowserWindow({ width: 860, height: 720, minWidth: 640, minHeight: 520, title: 'Volt journal',
+  journal = new BrowserWindow({ ...fitWindow(860, 720, 560, 400), title: 'Volt journal',
     autoHideMenuBar: true, backgroundColor: '#14112b', webPreferences: secure('wardrobe-preload.js') });
   lockDown(journal);
   journal.loadFile(path.join(__dirname, 'journal.html'));
@@ -743,6 +771,19 @@ function journalState() {
   };
 }
 
+/** The living colour Lanternwatch is painting on the dragon being dressed right now (display only), or null. */
+function liveTint() {
+  const c = wardTarget === 'buddy' ? buddyC : mainC, t = c?.tint;
+  if (!t) return null;
+  const { HUES } = require('./lanternwatch/palette');
+  return { to: t.to, from: t.from, mix: t.mix, name: HUES[t.to] || '', locked: progress.data.lanternwatch?.colour >= 0 };
+}
+/** Window size that fits the screen under the cursor (small screens such as 1024×576 included); it scrolls inside. */
+function fitWindow(width, height, minWidth, minHeight) {
+  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const w = Math.min(width, wa.width - 16), h = Math.min(height, wa.height - 16);
+  return { width: w, height: h, minWidth: Math.min(minWidth, w), minHeight: Math.min(minHeight, h), center: true };
+}
 function publicState() {
   const form = wardTarget === 'buddy' ? progress.data.buddy.form : progress.data.form;
   return {
@@ -793,7 +834,7 @@ function wireIpc() {
   ipcMain.on('pet:hit', (e, over) => { const c = companionFor(e); if (c && !clickThrough) c.win.setIgnoreMouseEvents(!over && !c.press, { forward: true }); });
   ipcMain.on('pet:press', (e) => { const c = companionFor(e); if (c && !paused && !clickThrough) c.onPress(); });
   ipcMain.on('pet:release', (e) => companionFor(e)?.onRelease(world));
-  ipcMain.on('pet:menu', (e) => { const c = companionFor(e); if (c) { c.press = null; c.dragging = false; petMenu(c).popup({ window: c.win }); } });
+  ipcMain.on('pet:menu', (e) => { const c = companionFor(e); if (c) { c.press = null; c.dragging = false; showMenuFrom(c.win, petMenu(c)); } });
   ipcMain.on('pet:fed', (e) => {         // a file was dropped on him: munch (the file is never opened)
     const c = companionFor(e);
     if (!c || !c.brain.perform(['eat', 'happy'])) return;
@@ -803,8 +844,10 @@ function wireIpc() {
   lw.wireIpc(ipcMain);
   ipcMain.on('toy:press', (e) => toys.press(e.sender));
   ipcMain.on('toy:release', (e) => toys.release(e.sender));
+  ipcMain.on('hud:cancel', (e) => toys.cancel(e.sender));
 
   ipcMain.handle('ward:state', wcall(() => publicState()));
+  ipcMain.handle('ward:tint', wcall(() => liveTint()));
   ipcMain.handle('ward:target', wcall((t) => { wardTarget = t === 'buddy' && buddyC ? 'buddy' : 'main'; return publicState(); }));
   ipcMain.handle('ward:setForm', wcall((i) => { setForm(i, wardTarget); return publicState(); }));
   ipcMain.handle('ward:setLook', wcall((l) => { setLook(l); return publicState(); }));
@@ -920,6 +963,7 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => { lastTick = process.hrtime.bigint(); mainC.brain.perform(['wake_up', 'shake']); });
 
   setInterval(tick, C.TICK_MS);
+  setInterval(keepOnTop, 400);
   setInterval(save, 60_000);
   if (SMOKE) require('./smoke').run({
     app, get pet() { return mainC.win; }, get wardrobe() { return wardrobe; }, get tray() { return tray; },

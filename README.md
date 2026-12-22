@@ -127,7 +127,7 @@ Or double-click **`run_volt.bat`**. The first time, it runs `npm install`, which
 | **Double-click** | He jumps, or performs a trick he has learned. |
 | **Triple-click** | He practises the next trick: Spin, Bow, Play dead, Big roar or Sparkle show. He's clumsy on the first two tries and learns it on the third. |
 | **Hold and drag** | You pick him up. Let go and he falls, bounces once and lands. |
-| **Right-click** | Opens his menu: care actions, Games, Friend, Journal, Wardrobe, Lanternwatch and the settings. |
+| **Right-click** | Opens his menu: Care, Games, Wardrobe, Journal, Form, Friend, The Living Legend, Lanternwatch, Settings and Developer. It's grouped to fit even a 1024×576 screen. Windows draws this menu, so its text size follows Windows' own text-size setting. |
 | **Tray icon** | Show Volt, the settings, Reset position and Quit. If he's hidden, click-through or off-screen, this always brings him back. |
 | **Drop a file on him** | He munches it. The file is never opened, read, moved or changed. |
 | **Ctrl+Alt+V** | Calls him, and his friend, to your mouse pointer. |
@@ -173,8 +173,9 @@ Only these two hotkeys are registered. Nothing else you type is seen.
 ### Games, friend and journal
 
 - **Games:**
-  - **Catch the sparks** is a 20-second round.
-  - **Throw the ball**: he fetches it.
+  - **Catch the sparks** is a 20-second round inside a marked play area. The area shows your score, a timer and a **Cancel** button. Missed clicks land on the play area, not on other apps.
+  - **Throw the ball**: he fetches it. A small bar at the top of the screen counts the fetches and has a **Stop fetch** button.
+  - While a game is running, its **Stop** item also appears at the top of the right-click menu.
 - **Friend:** a second dragon who plays, chases and naps with Volt. Dress either one in the wardrobe.
 - **Journal:**
   - Name both dragons.
@@ -196,7 +197,7 @@ Lanternwatch never changes your XP, level, outfits, dye or unlocks. Winning keep
 | Feature | What it is |
 |---|---|
 | **Edge peeks** | He sneaks off and peeks back in from a screen edge, the taskbar edge or a window ledge. There are eight signature moves. A seam between two monitors is a passage, not a peek. **Peek now** shows one immediately. Touching, dragging, Ctrl+Alt+V, Hide or Reset position bring him back at once. |
-| **Living colour** | His scales drift through seven hues in a wave from tail to horns. Lock a hue, or return to Native. Outfits, eyes and outline are never recoloured. |
+| **Living colour** | His scales drift through seven hues in a wave from tail to horns. Lock a hue, or return to Native. Outfits, eyes and outline are never recoloured. While it's on, the wardrobe preview shows the colour he really has, and says so. Untick **Preview with living colour** to see your dye alone. |
 | **Pocket realm** | A small, click-through diorama on the taskbar, with weather and parallax. It shows one of four realms: KL Afterglow, Cloudbell Shrine, Mosslight Hollow or Cinderfall Keep. You can pin one. |
 
 ### Defending the lantern
@@ -357,7 +358,7 @@ test_volt.bat     :: both
   - The colour mask never touches the outfit.
   - Old and invalid saves, a corrupt save versus the backup, and brain script mode.
 
-**Smoke test** (`src/smoke.js`, 103 checks, all on a throwaway profile):
+**Smoke test** (`src/smoke.js`, 112 checks, all on a throwaway profile):
 - Window flags, the click mask, drag, tray recovery, resizing, forms and the wardrobe.
 - Lanternwatch peeks at all 8 edges stay inside the work area.
 - The colour reaches the renderer while the save stays unchanged.
@@ -368,6 +369,11 @@ test_volt.bat     :: both
 - Theatre frame pacing is printed.
 - The instant off switch works, and nothing steals focus.
 - Unticking Seasonal effects stops the snow at once, even while paused.
+- Always on top is restored if Windows drops it.
+- The menu fits a 576 px screen.
+- The spark game's play area, score, timer and Cancel button work, and so do fetch's counter and Stop button.
+- A size change in the middle of a battle keeps the battle.
+- The wardrobe shows the living colour and fits the screen.
 - The Living Legend:
   - Both menus have its entries.
   - The window is sandboxed, in its own session, and imports the desktop look.

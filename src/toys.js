@@ -7,10 +7,44 @@ const { step } = require('./brain');
 const SIZE = 36;                 // toy window, DIP
 const G = 1800, BOUNCE = 0.62;   // DIP/s^2 and restitution for the ball
 const SPARK_LIFE = 2.6, GAME_SECONDS = 20;
+const FETCH_HUD = { width: 300, height: 48 };
 const act = (fn) => step(null, { fn });
 
 class Toys {
-  constructor(ctx) { this.ctx = ctx; this.sparks = []; this.ball = null; this.game = null; }
+  constructor(ctx) { this.ctx = ctx; this.sparks = []; this.ball = null; this.game = null; this.hud = null; this.hudAcc = 0; }
+
+  // ------------------------------------------------------------------ game panel (score, timer, stop)
+  /** One small window: the spark game's play area (it catches missed clicks) or the fetch bar. */
+  openHud(rect) {
+    this.closeHud();
+    const win = new BrowserWindow({ ...rect, transparent: true, frame: false, resizable: false, skipTaskbar: true, focusable: false,
+      hasShadow: false, show: false, alwaysOnTop: true, backgroundColor: '#00000000', title: 'Volt game', webPreferences: this.ctx.secure('hud-preload.js') });
+    win.setAlwaysOnTop(true, 'screen-saver');
+    this.ctx.lockDown(win);
+    win.loadFile(path.join(__dirname, 'hud.html'));
+    win.webContents.once('did-finish-load', () => { this.sendHud(); if (!win.isDestroyed() && !this.hidden) win.showInactive(); this.raiseToys(); });
+    this.hud = win;
+  }
+  closeHud() { if (this.hud && !this.hud.isDestroyed()) this.hud.destroy(); this.hud = null; }
+  hudState() {
+    if (this.game) return { mode: 'sparks', caught: this.game.caught, spawned: this.game.spawned, left: GAME_SECONDS - this.game.t, total: GAME_SECONDS };
+    if (this.ball) return { mode: 'fetch', kicks: this.ball.kicks };
+    return null;
+  }
+  sendHud() { const s = this.hudState(); if (s && this.hud && !this.hud.isDestroyed() && !this.hud.webContents.isLoading()) this.hud.webContents.send('hud', s); }
+  /** Sparks and the ball stay above the play area. */
+  raiseToys() { for (const t of [...this.sparks, this.ball]) if (t?.win && !t.win.isDestroyed()) t.win.moveTop(); this.ctx.raisePets?.(); }
+  /** The panel's Stop/Cancel button. Only the panel itself may ask. */
+  cancel(sender) {
+    if (!this.hud || this.hud.isDestroyed() || this.hud.webContents !== sender) return false;
+    if (this.game) this.cancelSparks(); else if (this.ball) this.toggleBall();
+    this.ctx.refreshMenus?.();
+    return true;
+  }
+  cancelSparks() {
+    this.sparks.forEach(Toys.kill); this.sparks = [];
+    this.game = null; this.closeHud();
+  }
 
   make(kind, x, y) {
     const win = new BrowserWindow({ width: SIZE, height: SIZE, useContentSize: true, x: Math.round(x - SIZE / 2), y: Math.round(y - SIZE / 2),
@@ -35,17 +69,23 @@ class Toys {
   // ------------------------------------------------------------------ sparks
   startSparks() {
     if (this.game) return false;
-    this.game = { t: 0, next: 0.3, caught: 0, spawned: 0 };
-    this.ctx.main().brain.perform(['look_up']);
+    const c = this.ctx.main(), wa = screen.getDisplayNearestPoint({ x: Math.round(c.brain.x), y: Math.round(c.brain.y) }).workArea;
+    // a bounded play area near Volt: sparks appear only inside it, and a missed click lands on it, not on another app
+    const width = Math.min(900, wa.width - 40), height = Math.round(wa.height * 0.55);
+    const x = Math.round(Math.max(wa.x + 20, Math.min(wa.x + wa.width - width - 20, c.brain.x - width / 2)));
+    this.game = { t: 0, next: 0.3, caught: 0, spawned: 0, area: { x, y: Math.round(wa.y + wa.height * 0.12), width, height } };
+    this.openHud(this.game.area);
+    c.brain.perform(['look_up']);
     return true;
   }
 
   spawnSpark() {
     const c = this.ctx.main(), wa = screen.getDisplayNearestPoint({ x: Math.round(c.brain.x), y: Math.round(c.brain.y) }).workArea;
-    const x = Math.max(wa.x + 30, Math.min(wa.x + wa.width - 30, c.brain.x + (Math.random() - 0.5) * 900));
-    const y = wa.y + wa.height * (0.25 + Math.random() * 0.45);
+    const a = this.game.area;
+    const x = a.x + 30 + Math.random() * (a.width - 60), y = a.y + 70 + Math.random() * (a.height - 110);   // below the panel bar
     const s = { kind: 'spark', x, y, y0: y, vy: 0, age: 0, state: 'float', floor: wa.y + wa.height - SIZE / 2 };
     s.win = this.make('spark', x, y);
+    s.win.once('ready-to-show', () => !s.win?.isDestroyed() && s.win.moveTop());
     this.sparks.push(s);
     this.game.spawned++;
   }
@@ -70,11 +110,12 @@ class Toys {
 
   // ------------------------------------------------------------------ ball
   toggleBall() {
-    if (this.ball) { Toys.kill(this.ball); this.ball = null; return false; }
+    if (this.ball) { Toys.kill(this.ball); this.ball = null; if (!this.game) this.closeHud(); return false; }
     const c = this.ctx.main(), wa = screen.getDisplayNearestPoint({ x: Math.round(c.brain.x), y: Math.round(c.brain.y) }).workArea;
     const x = Math.max(wa.x + 40, Math.min(wa.x + wa.width - 40, c.brain.x + c.brain.facing * 160));
-    this.ball = { kind: 'ball', x, y: wa.y + wa.height * 0.4, vx: -c.brain.facing * 120, vy: 0, idle: 0, press: null, samples: [], cooldown: 1 };
+    this.ball = { kind: 'ball', x, y: wa.y + wa.height * 0.4, vx: -c.brain.facing * 120, vy: 0, idle: 0, press: null, samples: [], cooldown: 1, kicks: 0 };
     this.ball.win = this.make('ball', this.ball.x, this.ball.y);
+    if (!this.game) this.openHud({ x: Math.round(wa.x + (wa.width - FETCH_HUD.width) / 2), y: wa.y + 12, ...FETCH_HUD });
     return true;
   }
 
@@ -130,6 +171,7 @@ class Toys {
           t.chasing = false; t.cooldown = 2.5 + Math.random() * 3;
           if (t.dead || Math.abs(t.x - br.x) > 60 * br.px) return;
           t.vx = br.facing * (380 + Math.random() * 420); t.vy = -(300 + Math.random() * 500);    // kick!
+          t.kicks++; this.sendHud();
           this.ctx.care('fetch');
         }), step('play_ball', { dur: 1.2 }), step('laugh')] });
     }
@@ -158,18 +200,22 @@ class Toys {
     }
     this.sparks = this.sparks.filter((s) => !s.dead);
     if (g && g.t >= GAME_SECONDS && !this.sparks.some((s) => s.state !== 'ground')) {
-      this.game = null;
+      this.game = null; this.closeHud();
+      if (this.ball) { const wa = screen.getDisplayNearestPoint({ x: Math.round(this.ball.x), y: Math.round(this.ball.y) }).workArea; this.openHud({ x: Math.round(wa.x + (wa.width - FETCH_HUD.width) / 2), y: wa.y + 12, ...FETCH_HUD }); }
       this.ctx.gameOver(g.caught, g.spawned);
     }
     this.tickBall(dt);
+    if ((this.hudAcc += dt) >= 0.1) { this.hudAcc = 0; this.sendHud(); }
   }
 
   stopAll() {
     this.sparks.forEach(Toys.kill); this.sparks = [];
     if (this.ball) Toys.kill(this.ball);
-    this.ball = null; this.game = null;
+    this.ball = null; this.game = null; this.closeHud();
   }
   setHidden(on) {
+    this.hidden = on;
+    if (this.hud && !this.hud.isDestroyed()) (on ? this.hud.hide() : this.hud.showInactive());
     for (const t of [...this.sparks, this.ball]) if (t?.win && !t.win.isDestroyed()) (on ? t.win.hide() : t.win.showInactive());
   }
 }

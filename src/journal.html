@@ -5,9 +5,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Volt journal</title>
 <style>
-  :root { --bg:#14112b; --panel:#1f1a42; --line:#372e80; --ink:#e9e6ff; --dim:#a99aff; --hot:#27f4dd; --gold:#ffe431; --pink:#ff90af; }
+  :root { --bg:#14112b; --panel:#1f1a42; --line:#7262e0; --ink:#f3f1ff; --dim:#c9bfff; --hot:#27f4dd; --gold:#ffe431; --pink:#ff90af; }
   * { box-sizing: border-box; }
-  body { margin:0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  body { margin:0; font: 15px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
   header { padding:14px 20px 0; border-bottom:1px solid var(--line); }
   h1 { font-size:20px; margin:0 0 4px; }
   .sub { color:var(--dim); margin:0 0 10px; }
@@ -21,12 +21,13 @@
   main { padding:18px 20px; }
   .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap:10px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-  .card.off { opacity:.5; }
+  /* not earned yet: dashed and a grey icon, but the text keeps full contrast (opacity made it unreadable) */
+  .card.off { border-style:dashed; background:#19163a; }
   .card .ico { font-size:22px; color:var(--gold); }
-  .card.off .ico { color:var(--dim); }
+  .card.off .ico { color:#8f86c9; }
   .card b { display:block; }
   .card small { color:var(--dim); }
-  .bar { height:5px; background:#0b0a22; border-radius:3px; margin-top:6px; overflow:hidden; }
+  .bar { height:6px; background:#0b0a22; border:1px solid #4b418f; border-radius:3px; margin-top:6px; overflow:hidden; }
   .bar i { display:block; height:100%; background:var(--hot); }
   .entry { border-left:3px solid var(--line); padding:4px 0 4px 12px; margin:0 0 12px; }
   .entry time { color:var(--dim); font-size:12px; }

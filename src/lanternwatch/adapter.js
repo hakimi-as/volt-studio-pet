@@ -132,13 +132,10 @@ function createLanternwatch(h) {
     const main = h.main();
     if (!main?.win || main.hidden || main.dragging || !h.basicOk()) return false;
     if (main.script) main.endScript('battle');
-    const d = main.displayFor(main.brain.x, main.brain.y), wa = d.workArea, k = kFor(), f = k / (d.scaleFactor || 1);
-    const w = 640 * f;
-    if (w > wa.width || STRIP_H * f > wa.height * 0.8) return false;
-    const x0 = Math.round(Math.min(Math.max(main.brain.x - HERO_X * f, wa.x), wa.x + wa.width - w));
-    const floorY = wa.y + wa.height, zf = Sim.REALMS[sim.zone].floor;
-    battle = { why, t: 0, displayId: d.id, k, f, x0, floorY, sendAcc: 0,
-      rect: { x: x0, y: Math.round(floorY - STRIP_TOP * f), width: Math.ceil(w), height: Math.ceil(STRIP_H * f) } };
+    const d = main.displayFor(main.brain.x, main.brain.y), geo = stripLayout(d, main.brain.x);
+    if (!geo) return false;
+    const { f, x0, floorY } = geo, zf = Sim.REALMS[sim.zone].floor;
+    battle = { why, t: 0, displayId: d.id, sendAcc: 0, ...geo };
     Sim.raid(sim);
     sim.assist = L().assist; sim.friend = !!h.buddy()?.win; sim.form = h.progress.data.form; sim.reduce = reduced();
     const toScreen = (sx, sy) => ({ x: x0 + sx * f, y: floorY - (zf - sy) * f });
@@ -152,10 +149,27 @@ function createLanternwatch(h) {
       const fp = toScreen(FRIEND[0], FRIEND[1]);
       buddy.startStage({ x: fp.x, y: fp.y, anim: 'hover', facing: 1, restore: { x: buddy.brain.x, y: buddy.brain.y }, onEnd: (r) => stageEnded(r) });
     }
-    h.fx.setLantern({ displayId: d.id, view: 'strip', rect: battle.rect, k });
+    h.fx.setLantern({ displayId: d.id, view: 'strip', rect: battle.rect, k: battle.k });
     h.fx.sendLantern(Sim.snapshot(sim));
     h.refreshMenus();
     return true;
+  }
+  /** Strip geometry for the current size, centred on the hero's x; null when it doesn't fit. */
+  function stripLayout(d, heroX) {
+    const wa = d.workArea, k = kFor(), f = k / (d.scaleFactor || 1), w = 640 * f;
+    if (w > wa.width || STRIP_H * f > wa.height * 0.8) return null;
+    const x0 = Math.round(Math.min(Math.max(heroX - HERO_X * f, wa.x), wa.x + wa.width - w)), floorY = wa.y + wa.height;
+    return { k, f, x0, floorY, rect: { x: x0, y: Math.round(floorY - STRIP_TOP * f), width: Math.ceil(w), height: Math.ceil(STRIP_H * f) } };
+  }
+  /** Size changed: keep the fight and its state, re-lay the strip and both dragons at the new scale. */
+  function onZoom() {
+    if (!battle) return;
+    const d = screen.getAllDisplays().find((x) => x.id === battle.displayId);
+    const geo = d && stripLayout(d, battle.x0 + HERO_X * battle.f);
+    if (!geo) return endBattle('size');
+    Object.assign(battle, geo);
+    h.fx.setLantern({ displayId: d.id, view: 'strip', rect: battle.rect, k: battle.k });
+    h.fx.sendLantern(Sim.snapshot(sim));
   }
   function tickBattle(dt) {
     const b = battle;
@@ -351,7 +365,7 @@ function createLanternwatch(h) {
   }
 
   return {
-    tick, menu, wireIpc, canPeek, startPeek, previewPeek, startBattle, endBattle, openTheatre, cancelAll, onDisplayChange, onRecover, setEnabled, set, setColour, destroy, command,
+    tick, menu, wireIpc, canPeek, startPeek, previewPeek, startBattle, endBattle, onZoom, openTheatre, cancelAll, onDisplayChange, onRecover, setEnabled, set, setColour, destroy, command,
     get sim() { return sim; }, get battle() { return battle; }, get theatre() { return theatre; }, get lastPeek() { return lastPeek; }, get colour() { return { ...colour }; },
     clocks, T,
   };

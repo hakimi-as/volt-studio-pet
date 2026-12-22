@@ -45,9 +45,11 @@ class Companion {
   applyScale(d, force = false) {
     const s = d.scaleFactor || 1, zoom = this.ctx.zoom();
     if (!force && s === this.scale && this.px === zoom / s) return;
+    const dpi = s !== this.scale;
     this.scale = s; this.px = zoom / s; this.brain.px = this.px;
     this.lastPlaced = ''; this.lastSent = '';
-    if (this.script) this.endScript('display');
+    // a size change keeps a staged scene (battle, stunt): its owner re-lays it out; a DPI/display change still cancels
+    if (this.script && (dpi || this.script.kind !== 'stage')) this.endScript('display');
     if (this.win) { this.place(); this.win.webContents.send('zoom', { zoom }); }
   }
 

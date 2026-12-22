@@ -31,6 +31,8 @@
   .slots label { color:var(--dim); }
   h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:18px 0 8px; }
   #status { min-height:20px; color:var(--hot); }
+  .tintnote { margin:8px 0 0; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,.06); font-size:13px; line-height:1.4; }
+  .tintnote label { display:block; margin-top:6px; }
   #status.err { color:var(--warn); }
   #desc, .note { color:var(--dim); margin:6px 0 0; }
   .keeps { display:grid; grid-template-columns: repeat(2, 1fr); gap:6px 14px; }
@@ -49,6 +51,10 @@
 <main>
   <section>
     <div class="stage"><canvas id="preview" width="320" height="320"></canvas></div>
+    <div id="tintNote" class="tintnote" role="status" hidden>
+      <span id="tintText"></span>
+      <label><input type="checkbox" id="showTint" checked> Preview with living colour</label>
+    </div>
     <div class="row">
       <select id="action" aria-label="Action"></select>
       <button id="playOnPet">Play on desktop</button>
@@ -83,6 +89,7 @@
   </section>
 </main>
 <script src="../assets/engine/VoltEngine.js"></script>
+<script src="lanternwatch/palette.js"></script>
 <script src="wardrobe.js"></script>
 </body>
 </html>

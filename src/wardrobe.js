@@ -16,11 +16,27 @@ function shown() {          // look currently drawn in the preview (item preview
   return { ...look, gear };
 }
 
+// Lanternwatch living colour: the preview shows what the desktop shows (scales only), unless the user unticks it
+let tint = null;
+const effTint = () => (tint && $('showTint').checked ? tint : null);
+async function pollTint() {
+  const t = await window.ward.tint().catch(() => null), was = tint && tint.to + '/' + tint.from + '/' + tint.mix;
+  tint = t && LanternPalette.cleanTint(t) ? { ...LanternPalette.cleanTint(t), name: t.name, locked: t.locked } : null;
+  $('tintNote').hidden = !tint;
+  if (tint) $('tintText').textContent = `Living colour is on: his scales show ${tint.name} on the desktop${tint.locked ? '' : ' (it changes now and then)'}, over the dye you pick. Your dye always shows on the outfit. To see it on the scales, choose Lanternwatch ▸ Scale colour ▸ Native (locked).`;
+  if ((tint && tint.to + '/' + tint.from + '/' + tint.mix) !== was) cache.clear();
+}
+setInterval(pollTint, 1000); pollTint();
+$('showTint').addEventListener('change', () => cache.clear());
+
 function frame(i) {
-  const l = shown(), key = `${l.form}|${l.gear}|${l.dye}|${action}|${i}`;
+  const l = shown(), t = effTint(), key = `${l.form}|${l.gear}|${l.dye}|${action}|${i}|${t ? t.from + '>' + t.to + '@' + t.mix : ''}`;
   let im = cache.get(key);
   if (!im) {
-    im = new ImageData(VoltEngine.render(l.form, l.gear, l.dye, actions.findIndex((a) => a.name === action), i), S, S);
+    const ai = actions.findIndex((a) => a.name === action);
+    let px = VoltEngine.render(l.form, l.gear, l.dye, ai, i);
+    if (t) { const zero = [0, 0, 0, 0, 0, 0]; px = LanternPalette.tintFrame(px, VoltEngine.render(l.form, zero, l.dye, ai, i), VoltEngine.render(l.form, zero, 0, ai, i), l.form, t.to, t.mix, t.from); }
+    im = new ImageData(new Uint8ClampedArray(px), S, S);
     cache.set(key, im);
     if (cache.size > 64) cache.delete(cache.keys().next().value);
   }

@@ -62,6 +62,8 @@ async function run(x) {
 
     const s = x.state(), d = x.displayFor(brain.x, brain.y), wa = d.workArea, r = x.pet.getBounds();
     check('window flags', x.pet.isAlwaysOnTop() && !x.pet.isFocusable() && x.pet.isVisible());
+    x.pet.setAlwaysOnTop(false);          // what Windows did when Photos/Explorer came to the front
+    check('always on top is re-asserted if Windows drops it', await until(() => x.pet.isAlwaysOnTop(), 2000));
     check('window size = 160 * zoom device px', Math.abs(r.width - Math.ceil(C.FRAME * s.px)) <= 1, `${r.width}x${r.height} px=${s.px}`);
     check('feet on the work-area floor', brain.y === wa.y + wa.height && Math.abs(r.y + C.ANCHOR[1] * s.px - brain.y) <= 1, `y=${brain.y} floor=${wa.y + wa.height}`);
     check('inside the work area horizontally', r.x >= d.bounds.x - C.FRAME * s.px && r.x + r.width <= d.bounds.x + d.bounds.width + C.FRAME * s.px);
@@ -90,7 +92,13 @@ async function run(x) {
     const tray = labels(x.trayMenu());
     const need = ['Show Volt', 'Wardrobe…', 'Size', 'Pause', 'Reduced motion', 'Click-through', 'Reset position', 'Quit'];
     check('tray menu has recovery items', need.every((n) => tray.includes(n)), tray.join(' | '));
-    check('pet menu has care + developer picker', ['Feed', 'Play', 'Wardrobe…', 'Developer: actions'].every((n) => labels(x.petMenu()).includes(n)));
+    {
+      const pm = x.petMenu(), sub = (n) => pm.items.find((i) => i.label === n)?.submenu;
+      check('pet menu has care + developer picker', ['Feed', 'Play'].every((n) => labels(sub('Care')).includes(n)) && labels(pm).includes('Wardrobe…') && labels(sub('Developer')).includes('Developer: actions'));
+      // fits a 1024×576 screen: Windows menu rows are ~22 px (separators ~9 px) at 100% scaling
+      const rows = pm.items.filter((i) => i.visible !== false), px = rows.reduce((a, i) => a + (i.type === 'separator' ? 9 : 22), 0);
+      check('pet menu fits a 576 px tall screen', px <= 536, `${rows.length} rows, ~${px} px`);
+    }
     x.setClickThrough(true);
     check('click-through on', x.state().clickThrough);
     x.setClickThrough(false);
@@ -181,9 +189,23 @@ async function run(x) {
     await until(() => sp.win && !sp.win.webContents.isLoading(), 3000);
     x.toys.press(sp.win.webContents);
     check('clicking a spark catches it', x.toys.game?.caught === 1 && sp.dead);
+    {
+      const hud = x.toys.hud, a = x.toys.game.area;
+      await until(() => hud && !hud.webContents.isLoading(), 3000); await wait(300);
+      const hb = hud.getBounds(), near = (p, q) => Math.abs(p - q) <= 4;   // 150% DPI rounds the window by a few px
+      check('sparks get a bounded play area that catches missed clicks', near(hb.x, a.x) && near(hb.y, a.y) && near(hb.width, a.width) && !hud.isFocusable()
+        && x.toys.sparks.every((s) => s.x >= a.x && s.x <= a.x + a.width && s.y0 >= a.y && s.y0 <= a.y + a.height), JSON.stringify({ a, hb }));
+      const hs = await hud.webContents.executeJavaScript('["score","time","stop"].map((i) => document.getElementById(i).textContent)');
+      await capture(hud, 'sparks-play-area');
+      check('play area shows a live score, timer and Cancel', /^Caught 1 of \d+$/.test(hs[0]) && /^\d+ s$/.test(hs[1]) && hs[2] === 'Cancel', hs.join(' | '));
+      check('a running spark game has Stop at the top of the menu', labels(x.petMenu()).includes('Stop catch the sparks'));
+    }
     x.toys.game.t = 19.9;
     await until(() => !x.toys.game, 8000);
-    check('spark game ends and tidies up', !x.toys.game);
+    check('spark game ends and tidies up', !x.toys.game && !x.toys.hud);
+    x.toys.startSparks(); await until(() => x.toys.hud && !x.toys.hud.webContents.isLoading(), 3000); await until(() => x.toys.sparks.length > 0, 3000);
+    await x.toys.hud.webContents.executeJavaScript('document.getElementById("stop").click()');
+    check('Cancel on the play area stops the game at once', await until(() => !x.toys.game && !x.toys.hud && !x.toys.sparks.length, 2000));
     x.toys.toggleBall();
     const ball = x.toys.ball;
     const bwa = screen.getDisplayNearestPoint({ x: Math.round(ball.x), y: Math.round(ball.y) }).workArea;
@@ -193,8 +215,14 @@ async function run(x) {
     brain.reset(brain.x, wa2.y + wa2.height);
     await until(() => brain.step.motion === 'seek' || ball.chasing, 6000);
     check('Volt runs after the ball', ball.chasing || brain.step.motion === 'seek');
-    x.toys.toggleBall();
-    check('ball put away', !x.toys.ball && ball.dead);
+    {
+      const hud = x.toys.hud; await until(() => hud && !hud.webContents.isLoading(), 3000); await wait(300);
+      const t = await hud.webContents.executeJavaScript('["title","score","stop"].map((i) => document.getElementById(i).textContent)');
+      check('fetch shows progress and a visible Stop', t[0] === 'Fetch' && /^\d+ fetch(es)?$/.test(t[1]) && t[2] === 'Stop fetch' && labels(x.petMenu()).includes('Stop fetch (put the ball away)'), t.join(' | '));
+      await hud.webContents.executeJavaScript('document.getElementById("stop").click()');
+      await until(() => !x.toys.ball, 2000);
+    }
+    check('Stop fetch puts the ball away', !x.toys.ball && ball.dead && !x.toys.hud);
 
     // ---- daily outfit
     const before = JSON.stringify(progress.look(progress.data.form));
@@ -463,6 +491,25 @@ async function run(x) {
       tw.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
       check('Esc again closes it and the pets come back', await until(() => !lw.theatre, 3000) && !main.hidden && x.pet.isVisible());
 
+      // a size change mid-battle keeps the fight (user report: the battle vanished)
+      home(); await wait(300);
+      if (lw.startBattle('test')) {
+        await wait(800);
+        const b0 = lw.battle, z0 = x.state().zoom, t0 = lw.sim.time;
+        x.setZoom(z0 >= 3 ? 1.75 : 3); await wait(800);
+        check('a size change keeps the battle and re-lays the strip', lw.battle === b0 && main.script?.kind === 'stage' && x.fx.lantern?.view === 'strip'
+          && x.fx.lantern.rect.width === b0.rect.width && lw.sim.mode !== 'home' && lw.sim.time > t0, JSON.stringify({ k: b0.k, rect: x.fx.lantern?.rect }));
+        x.setZoom(z0); await wait(300); lw.endBattle('test');
+      } else check('a size change keeps the battle and re-lays the strip', false, 'battle did not start');
+      // the wardrobe preview shows the living colour actually on the scales
+      lw.setColour(3); await wait(1200);
+      x.openWardrobe('main'); const ww = x.wardrobe;
+      await until(() => !ww.webContents.isLoading(), 6000);
+      const tn = await until(async () => ww.webContents.executeJavaScript('!document.getElementById("tintNote").hidden && document.getElementById("tintText").textContent.includes("Jade")'), 4000);
+      const wb = ww.getBounds(), wwa = screen.getDisplayMatching(wb).workArea;
+      check('wardrobe shows the effective living colour, and fits the screen', tn && wb.height <= wwa.height, `${wb.width}x${wb.height}`);
+      if (process.env.VOLT_CAPTURE) { ww.show(); ww.focus(); await wait(1500); await capture(ww, 'wardrobe-living-colour'); }
+      ww.close(); lw.setColour(-1);
       lw.set('ribbon', true); lw.setColour(4); home(); lw.previewPeek(0); await wait(400);
       lw.setEnabled(false); await wait(300);
       check('turning it off is instant: no overlay, tint or peek left', !x.fx.lantern && !main.tint && !main.script && !lw.battle && !L.enabled);
@@ -483,6 +530,7 @@ async function run(x) {
     const title = await x.journal.webContents.executeJavaScript("document.getElementById('title').textContent");
     check('journal shows stickers and takes a name', jr.cards === require('./progress').STICKERS.length && jr.name === 'Sparky' && title.startsWith('Sparky'), JSON.stringify(jr) + ' ' + title);
     await capture(x.journal, 'journal');
+    if (process.env.VOLT_CAPTURE) { x.journal.setContentSize(1024, 536); await wait(600); await capture(x.journal, 'journal-1024x576'); }
     check('menus use his name', labels(x.petMenu())[0].startsWith('Sparky the '));
     x.journal.destroy();
 

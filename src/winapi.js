@@ -96,6 +96,13 @@ function foregroundRect() {
   return frameRect(a, h);
 }
 
+/** An id for the current foreground window (0 if none): only compared, to notice when another app comes to the front. */
+function foregroundId() {
+  const a = load();
+  const h = a && a.GetForegroundWindow();
+  return h ? String(require('koffi').address(h)) : '';
+}
+
 // ---------------------------------------------------------------- output level (Core Audio peak meter)
 let audio = null, meter = null, meterAge = 0;
 function audioApi() {
@@ -150,4 +157,4 @@ function audioPeak() {
   } catch (e) { if (process.env.VOLT_DEBUG) console.error(e.message); meter = null; return null; }
 }
 
-module.exports = { listWindows, foregroundRect, audioPeak, available: () => !!load() };
+module.exports = { listWindows, foregroundRect, foregroundId, audioPeak, available: () => !!load() };

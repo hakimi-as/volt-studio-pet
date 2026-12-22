@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('ward', {
   state: () => ipcRenderer.invoke('ward:state'),
+  tint: () => ipcRenderer.invoke('ward:tint'),
   target: (t) => ipcRenderer.invoke('ward:target', t),
   setForm: (i) => ipcRenderer.invoke('ward:setForm', i),
   setLook: (look) => ipcRenderer.invoke('ward:setLook', look),
