@@ -258,6 +258,11 @@ async function run(x) {
       const lw = x.lw, L = progress.data.lanternwatch, main = x.main, Peek = require('./lanternwatch/peek');
       const lst = () => x.pet.webContents.executeJavaScript('window.__volt.stats()');
       const fxStats = (w) => w.webContents.executeJavaScript('window.__fx.stats()');
+      // user report: unticking Seasonal effects while paused (or with preview snow on) left snow falling
+      x.setPreviewSnow(true); x.setSeasonal(true); x.setPaused(true);
+      x.setSeasonal(false);
+      check('unticking Seasonal effects stops snow at once, even while paused', x.fx.snow === false);
+      x.setPaused(false); x.setSeasonal(true);
       check('Lanternwatch is off by default and adds nothing', !L.enabled && !x.fx.lantern && !main.script && !main.tint && labels(x.petMenu()).includes('Lanternwatch') && !lw.canPeek(main));
       const xp0 = progress.data.xp, look0 = JSON.stringify(progress.data.looks), form0 = progress.data.form;
       lw.setEnabled(true);

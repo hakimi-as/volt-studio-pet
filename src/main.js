@@ -419,6 +419,8 @@ function setZoom(z) {
   scheduleSave(); refreshMenus();
 }
 function setPref(k, v) { prefs()[k] = v; scheduleSave(); refreshMenus(); }
+// applied at once: the season tick doesn't run while paused, and preview snow must not outlive the switch
+function setSeasonal(on) { setPref('seasonal', on); if (!on) previewSnow = false; tickSeasons(); }
 function setOnTop(on) { setPref('alwaysOnTop', on); companions().forEach((c) => c.win?.setAlwaysOnTop(on, 'screen-saver')); }
 function setReduced(on) { setPref('reducedMotion', on); companions().forEach((c) => { c.brain.reducedMotion = on; }); }
 function setSandbox(on) {
@@ -543,7 +545,7 @@ function settingsItems() {
       check('Celebrate finished downloads', prefs().downloads, setDownloads),
       check('Hide during fullscreen apps', prefs().hideFullscreen, (v) => { setPref('hideFullscreen', v); if (!v) setFullscreenHidden(false); }),
       check('Dance when music plays', prefs().dance, (v) => setPref('dance', v)),
-      check('Seasonal effects (snow, New Year, hatch day)', prefs().seasonal, (v) => setPref('seasonal', v)),
+      check('Seasonal effects (snow, New Year, hatch day)', prefs().seasonal, setSeasonal),
       check(`Hotkeys: Ctrl+Alt+V call, Ctrl+Alt+H hide${hotkeyTrouble.length ? ' (in use by another app)' : ''}`, prefs().hotkeys, setHotkeys),
       check(`Break reminders (every ${C.BREAK_MINUTES} min)`, prefs().breakReminders, setBreaks),
       { label: focusUntil ? 'Stop focus timer' : `Focus timer (${C.FOCUS_MINUTES} min)`, click: () => (focusUntil ? endFocus(false) : startFocus()) },
@@ -852,7 +854,7 @@ app.whenReady().then(() => {
   if (SMOKE) require('./smoke').run({
     app, get pet() { return mainC.win; }, get wardrobe() { return wardrobe; }, get tray() { return tray; },
     get brain() { return mainC.brain; }, get fx() { return fx; }, get journal() { return journal; }, openJournal, whistle, doTrick, tickWish, grantWish, tickSeasons, celebrateBig,
-    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get toys() { return toys; },
+    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setSeasonal, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get toys() { return toys; },
     world: () => world, senseWorld, progress, A, Engine,
     boundsFor: (d) => mainC.screenBounds(d), displayFor: (x, y) => mainC.displayFor(x, y),
     setClickThrough, setPaused, setZoom, resetPosition, setLook, setForm, setSandbox, setBuddy, openWardrobe,
