@@ -6,12 +6,13 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "smoke": "electron . --smoke",
     "package": "npx --yes @electron/packager . Volt --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/test --ignore=^/dist --ignore=^/art-source --ignore=^/docs --ignore=^/tools --asar.unpack=**/*.node",
     "icon": "node tools/make-icon.js",
     "dist": "node tools/make-icon.js && electron-builder --win nsis --x64",
-    "dist:staging": "node tools/make-icon.js && electron-builder --win nsis --x64 --config.directories.output=dist-staging"
+    "dist:staging": "node tools/make-icon.js && electron-builder --win nsis --x64 --config.directories.output=dist-staging",
+    "legend:build": "node tools/build-legend.cjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",

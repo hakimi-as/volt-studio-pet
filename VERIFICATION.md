@@ -1,0 +1,7 @@
+# Verification record
+
+- Node v24.24.0 ran npm test with 80 passes, zero failures and zero skipped. The eight Legend tests include a 12 × 8 × 4 matrix of auto battles and their deterministic replays, mixed manual and automatic attacks, last stands and retreat, timed guard and clash, Conduct, progression, data validation and stage positions.
+- Chromium 133 on Linux loaded the bundled HTML offline. Automated actions exercised all ten sections, petting, mining, Ascension, a raid and replay after reload, guardian friendship, Raise together, event collection, all 12 Playground choices, a jump and saved state after reload. The replay left the win and resource totals unchanged.
+- Browser export tests downloaded a GIF, PNG, visitor JSON, base pose strip and adventure backup. Restore brought the bond back to the saved value. A visitor was invited and dismissed. A manually summoned invasion opened. Previewing For My Human left the completion flag unset.
+- A separate Canvas sweep rendered 368 samples covering attacks, each boss, transformations, cosmetics, events, sanctuary stops and the finale without a JavaScript exception. This checks render paths. Visual review covered selected frames. The final automated sweep used the CPU fallback. GPU performance on target machines is unmeasured.
+- The film is a separately captured 1280 × 720 H.264 / AAC montage. There is no Windows installer or signed binary in this kit. Electron, the live Windows menus, native exports, overlays, DPI behaviour, assistive settings and multi-monitor travel need verification on Windows.

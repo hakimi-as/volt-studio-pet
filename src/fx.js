@@ -8,7 +8,7 @@ const path = require('path');
 class Fx {
   constructor(ctx) { this.ctx = ctx; this.wins = new Map(); this.snow = false; this.fireworksUntil = 0; this.countdownTo = 0; this.hidden = false; this.lantern = null; }
 
-  get active() { return this.snow || !!this.lantern || Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
+  get active() { return !!this.stunt || this.snow || !!this.lantern || Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
   /** Busy with something that outranks Lanternwatch's ambient events (fireworks, countdown). */
   get celebrating() { return Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
 

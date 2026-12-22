@@ -1448,6 +1448,7 @@ function battleRenderer({c,Engine,W,scene,rivals,allies,attacks,sprite,box,line,
  }
  c.restore()
  }
+ battle.effects={sync(t,quiet=false){clock=t;low=quiet},halo3,shock,quake,ink,cut3,blade,thunder,sunWings,surf,finale,trail,bloom,root,relay,guardian,shard,lens,haze,shatter,sphere,prism,jet,night,streaks,flare,sparkline,laser,blast,arc,vortex,ribbon,P}
  return battle
 }
 if(typeof module!=='undefined')module.exports=battleRenderer
