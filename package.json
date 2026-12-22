@@ -1,6 +1,6 @@
 {
   "name": "volt-studio-pet",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Volt dragon desktop companion",
   "main": "src/main.js",
   "private": true,
