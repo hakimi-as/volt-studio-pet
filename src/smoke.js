@@ -24,7 +24,33 @@ async function capture(win, name) {
   if (dir && win && !win.isDestroyed()) fs.writeFileSync(path.join(dir, name + '.png'), (await win.webContents.capturePage()).toPNG());
 }
 
+/** VOLT_SHOWCASE=<dir>: dev only. Stage Volt on the real desktop over a plain backdrop and save full-screen shots for the README. */
+async function showcase(x) {
+  const { BrowserWindow, desktopCapturer } = require('electron');
+  const dir = process.env.VOLT_SHOWCASE, d = screen.getPrimaryDisplay(), wa = d.workArea;
+  // the backdrop hides the user's own windows and wallpaper; pets and overlays sit above it at 'screen-saver' level
+  const back = new BrowserWindow({ ...wa, frame: false, focusable: false, skipTaskbar: true, resizable: false, show: false, backgroundColor: '#0f5c8f' });
+  back.setAlwaysOnTop(true, 'floating'); back.setIgnoreMouseEvents(true);
+  back.loadURL('data:text/html,' + encodeURIComponent('<body style="margin:0;height:100vh;background:radial-gradient(ellipse at 30% 20%,#7fc4f0 0%,#2f7fc0 45%,#123f70 100%)"></body>'));
+  await until(() => !back.webContents.isLoading(), 5000); back.showInactive();
+  const shot = async (name) => {
+    const [src] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) } });
+    fs.writeFileSync(path.join(dir, name + '.png'), src.thumbnail.toPNG());
+  };
+  await until(() => x.pet && x.pet.isVisible()); await wait(1500);
+  x.setBuddy(true); await wait(4000);
+  const lw = x.lw; lw.setEnabled(true); lw.set('ribbon', true); lw.set('realm', 0); await wait(5000);
+  x.main.think('heart', 30); x.buddy.think('spark', 30); await wait(1500);
+  await shot('desktop-home');
+  lw.startBattle('showcase'); await wait(3500); await shot('desktop-battle');
+  await wait(2500); await shot('desktop-battle-2');
+  lw.cancelAll('showcase'); await wait(1500);
+  x.fx.setSnow(true); await wait(9000); await shot('desktop-snow');
+  x.fx.setSnow(false); back.destroy(); x.app.quit();
+}
+
 async function run(x) {
+  if (process.env.VOLT_SHOWCASE) return showcase(x);
   const { app, brain, progress } = x;
   try {
     await until(() => x.pet && x.pet.isVisible());

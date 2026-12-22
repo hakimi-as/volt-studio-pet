@@ -1,6 +1,8 @@
 # Volt Studio: a dragon desktop companion for Windows
 
-![Volt's Thunderheart limit break in the Lanternwatch theatre](docs/images/banner-thunderheart.png)
+![Volt and his friend on a real Windows 11 desktop, with the Lanternwatch pocket realm on the taskbar](docs/images/desktop-real.png)
+
+*A real screen capture of the app running on Windows 11. A plain backdrop stands in for the wallpaper, and the taskbar icons are blurred. Volt walks along the taskbar while his friend flies overhead. The little city on the right is the Lanternwatch pocket realm, and the snow is December's seasonal effect.*
 
 Volt is a small pixel-art dragon who lives on your Windows desktop. He walks along the taskbar, climbs onto your windows, naps when you're away and celebrates when you come back. You can feed him, play with him, dress him, teach him tricks and watch him evolve through eight forms.
 
@@ -35,6 +37,26 @@ Everything runs locally. There are no accounts, no cloud and no network requests
 
 Every image here is a capture of the real app. The smoke test produces them (see [Tests](#tests)).
 
+### On your desktop
+
+Volt lives directly on your desktop, above the taskbar. Everything below is transparent and click-through, so your desktop keeps working underneath him.
+
+**A lantern battle on the taskbar.** Volt guards while his friend fires Chain Arc at Vector Talon. The strip is click-through and never takes focus.
+
+![A desktop battle on the taskbar](docs/images/desktop-battle-real.png)
+
+**Winter.** Snow falls from 10 December to 10 January and settles on the taskbar. Turn it off with Fun ▸ Seasonal effects.
+
+![Snow on the desktop](docs/images/desktop-snow-real.png)
+
+**Close-ups.** Thought bubbles, living colour, an edge peek, the pocket realm and the battle strip:
+
+![Desktop features](docs/images/desktop.png)
+
+### In the windows
+
+![Volt's Thunderheart limit break in the Lanternwatch theatre](docs/images/banner-thunderheart.png)
+
 **The Lanternwatch theatre at home.** This is the full scene at a whole-number scale. The dragon wears the outfit and colour he has on the desktop.
 
 ![Theatre at home](docs/images/theatre-home.png)
@@ -46,10 +68,6 @@ Every image here is a capture of the real app. The smoke test produces them (see
 **Powers.** From left to right and top to bottom: Prism Ward with Pip's drones, Chain Arc's triple strike, the Beacon squad, and Tide's Tsunami.
 
 ![Powers](docs/images/powers.png)
-
-**On the desktop.** Thought bubbles, living colour, an edge peek, the pocket realm and a desktop battle strip. The overlays are click-through, so your desktop keeps working underneath.
-
-![Desktop features](docs/images/desktop.png)
 
 **A battle in the theatre**, with the Prism Ward catching Vector Talon's rail burst:
 
@@ -356,7 +374,7 @@ test_volt.bat     :: both
   - Opening it never writes to the pet's save.
   - A desktop stunt starts, and End stunt puts Volt back.
 
-Set `VOLT_CAPTURE=<folder>` before the smoke test to save the screenshots used in this README.
+Set `VOLT_CAPTURE=<folder>` before the smoke test to save the window screenshots used in this README. `VOLT_SHOWCASE=<folder>` instead stages Volt on the real desktop over a plain backdrop, using a throwaway profile, and saves the full-screen desktop captures.
 
 ---
 
