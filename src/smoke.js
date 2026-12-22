@@ -309,6 +309,12 @@ async function run(x) {
       check('Native lock returns his own colours', await until(async () => (await lst()).tint === null, 8000));
       lw.setColour(-1);
 
+      // the realm menu: pinning a realm while the pocket realm is off must show it (user report)
+      const lwMenu = () => x.petMenu().items.find((i) => i.label === 'Lanternwatch').submenu.items;
+      lwMenu().find((i) => i.label === 'Realm').submenu.items.find((i) => i.label === 'Pin KL Afterglow').click();
+      check('Realm ▸ Pin KL Afterglow shows the pocket realm with that realm', L.realm === 0 && L.ribbon === true
+        && await until(() => x.fx.lantern?.view === 'island' && x.fx.wins.get(x.fx.lantern.displayId)?.isVisible(), 6000) && lw.sim.zone === 0, JSON.stringify({ realm: L.realm, ribbon: L.ribbon }));
+      lw.set('realm', -1);
       lw.set('ribbon', true);
       await until(() => x.fx.lantern && x.fx.wins.get(x.fx.lantern.displayId)?.isVisible(), 6000);
       const fw = x.fx.wins.get(x.fx.lantern?.displayId);

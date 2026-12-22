@@ -337,7 +337,8 @@ function createLanternwatch(h) {
         ...HUES.map((n, i) => radio(i ? `${n} (locked)` : 'Native (locked)', l.colour === i, () => setColour(i)))] },
       check('Pocket realm on the taskbar', l.ribbon, (v) => set('ribbon', v)),
       { label: 'Realm', submenu: [radio('Roam between realms', l.realm < 0, () => set('realm', -1)),
-        ...Sim.REALMS.map((r, i) => radio(`Pin ${r.name}`, l.realm === i, () => { set('realm', i); if (sim.mode === 'home') Sim.swap(sim, i); }))] },
+        // picking a realm shows it: the pocket realm is where a pinned realm lives on the desktop
+        ...Sim.REALMS.map((r, i) => radio(`Pin ${r.name}`, l.realm === i, () => { set('realm', i); if (!l.ribbon) set('ribbon', true); if (sim.mode === 'home') Sim.swap(sim, i); }))] },
       { type: 'separator' },
       { label: 'Defend the lantern here', enabled: !fighting, click: () => startBattle('manual') },
       check('Surprise invasions (at most 2 a day)', l.raids, (v) => set('raids', v)),
