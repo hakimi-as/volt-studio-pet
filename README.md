@@ -175,7 +175,8 @@ Only these two hotkeys are registered. Nothing else you type is seen.
 - **Games:**
   - **Thunderball**: five throws. Drag to aim and release, through the moving hoop to Volt. A clean hoop is 60, a catch 40 and a star 20.
   - **Storm Harvest**: 20 seconds of sparks. Quick catches build a chain, gold pulls in nearby sparks, and red mines break the chain.
-  - Both open in their own window, where your current dragon plays. Mouse or keyboard works. **Pause**, Esc or switching to another app freezes the round, and **Stop** ends it at once. Your best scores are saved.
+  - **Rift Runner**: Volt runs across floating islands to a portal at 600 m. Jump, jump again in the air, or dive. You get three tries, a checkpoint every 100 m, and a rescue for every ten shards (one at a time).
+  - They open in their own window, where your current dragon plays. Mouse or keyboard works. **Pause**, Esc or switching to another app freezes the round, and **Stop** ends it at once. Your best scores are saved.
   - While a round is running, its **Stop** item also appears at the top of the right-click menu.
 - **Friend:** a second dragon who plays, chases and naps with Volt. Dress either one in the wardrobe.
 - **Journal:**
@@ -372,7 +373,7 @@ test_volt.bat     :: both
 - Unticking Seasonal effects stops the snow at once, even while paused.
 - Always on top is restored if Windows drops it.
 - The menu fits a 576 px screen.
-- Thunderball and Storm Harvest are played with real mouse and key events: throwing, catching, pausing, resizing, stopping, and one reward per completed round.
+- Thunderball, Storm Harvest and Rift Runner are played with real mouse and key events: throwing, catching, pausing, resizing, stopping, and one reward per completed round.
 - A size change in the middle of a battle keeps the battle.
 - The wardrobe shows the living colour and fits the screen.
 - The Living Legend:
@@ -411,7 +412,7 @@ src/
   pet.js / pet.html  sprite renderer (sandboxed)       progress.js    save, XP, unlocks
   fx.js / fx-render.js  click-through overlay: snow, fireworks, Lanternwatch layers
   wardrobe.*, journal.*                                smoke.js       end-to-end test
-  arcade/              Thunderball and Storm Harvest: rules.js (pure), host.js (window, rewards), arena.* (drawing, input)
+  arcade/              the games: rules.js (pure), host.js (window, rewards), arena.* (drawing, input)
   lanternwatch/
     adapter.js       the one owner of Lanternwatch timing, battles, theatre and menus
     simulation.js    validated wrapper            encounter.js   Cataclysm simulation (kit, seeded)

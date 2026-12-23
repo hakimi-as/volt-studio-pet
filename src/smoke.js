@@ -154,6 +154,9 @@ async function arcade(x) {
   const stats = () => [d.stats.games, d.stats.fetches, d.stats.sparks, d.stats.wishes].join();
   const play = async (n) => { x.petMenu().items.find((i) => i.label === 'Games').submenu.items[n].click(); await until(() => A.win && !A.win.webContents.isLoading(), 6000); A.win.focus(); await screenIs('intro'); };
 
+  // a laptop on battery slows its graphics chip to about 30 frames a second; the rules run in fixed steps either way
+  const battery = require('electron').powerMonitor.isOnBatteryPower(), limit = battery ? 60 : 30;
+
   await play(0);
   check('Games opens the arena with instructions first; nothing has started', await text('introTitle') === 'Thunderball' && !A.playing && main.win.isVisible());
   await capture(A.win, 'arcade-intro');
@@ -203,9 +206,27 @@ async function arcade(x) {
   await until(() => js("__arena.sim.targets.some((o) => o.kind === 'mine' && o.age < 0.8) && __arena.sim.t > 7.2"), 12000); await capture(A.win, 'harvest');
   await js('__arena.sim.t = 19.8; void 0'); await screenIs('done'); await wait(100); await capture(A.win, 'harvest-done');
   check('its sparks are counted once and the result names the best chain', d.stats.sparks === Number(once.split(',')[2]) + await js("Number(/with (\\d+) of/.exec(document.getElementById('highlight').textContent)[1])") && d.best.harvest > 0, stats());
+
+  await press('stop'); await js("document.querySelector('#done [data-back]').click()");
+  await play(2); await capture(A.win, 'runner-intro'); await key('Enter'); await ready();
+  await key('Space'); const j1 = await js('[__arena.sim.on, __arena.sim.air].join()'); await key('Space'); const j2 = await js('__arena.sim.air'); await key('Down'); const j3 = await js('__arena.sim.vy >= 950 || __arena.sim.on !== null');
+  check('Rift Runner: Space jumps, once more in the air, and Down dives', j1 === ',1' && j2 === 0 && j3, JSON.stringify([j1, j2, j3]));
+  await until(() => js('__arena.sim.on !== null'), 3000); await mouse('mouseDown', 700, 300); await mouse('mouseUp', 700, 300); const tap = await js('__arena.sim.on === null && __arena.sim.air === 1');
+  await until(() => js('__arena.sim.on !== null'), 3000); await mouse('mouseDown', 700, 300); A.win.webContents.sendInputEvent({ type: 'mouseMove', ...(await at(700, 380)), button: 'left', modifiers: ['leftButtonDown'] }); await mouse('mouseUp', 700, 380);
+  check('a tap jumps and a downward swipe does not', tap && await js('__arena.sim.air === 1 && __arena.sim.on !== null'));
+  await js("(() => { const f = () => { const s = __arena.sim; if (!s || s.game !== 'runner') return; const p = s.on === null ? null : s.list[s.on]; if (p && !window.__lazy && s.x > p.x + p.w - 14) dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })); requestAnimationFrame(f); }; f(); })()");
+  const cps = await js('__arena.sim.x > 1200 ? 1 : 0'); await until(() => js('__arena.sim.x > 2900 || __arena.sim.phase === "end"'), 14000); await capture(A.win, 'runner');
+  const seen = await js('({ x: __arena.sim.x, tries: __arena.sim.tries, cp: __arena.sim.cp })'); await js('window.__lazy = true; void 0');
+  await until(() => js('__arena.sim.tries < 3 && __arena.sim.phase === "play"'), 6000); const back = await js('({ x: __arena.sim.x, tries: __arena.sim.tries, cp: __arena.sim.cp })');
+  check('a fall costs one try and returns him to the last checkpoint', seen.tries === 3 && seen.x > 2900 && back.tries === 2 && back.x >= back.cp * 1200 && back.x < back.cp * 1200 + 400, JSON.stringify([cps, seen, back]));
+  await js('window.__lazy = false; Object.assign(__arena.sim, { x: 6000, far: 6000, cp: 5, on: __arena.sim.list.findIndex((p) => p.cp === 5), y: __arena.sim.list.find((p) => p.cp === 5).y, vy: 0 }); void 0');
+  const games = d.stats.games, fps = await js("new Promise((ok) => { const v = []; let p = performance.now(); const f = (n) => { v.push(n - p); p = n; v.length < 90 ? requestAnimationFrame(f) : ok(v.slice(5).sort((a, b) => a - b)[80]); window.__mid = v.slice().sort((a, b) => a - b)[v.length >> 1]; }; requestAnimationFrame(f); })"), runMid = await js('window.__mid'), runCost = await js('__arena.cost()');
+  await until(() => js('__arena.sim?.won'), 9000); await wait(250); await capture(A.win, 'runner-portal'); await screenIs('done'); await wait(100); await capture(A.win, 'runner-done');
+  check('the portal ends the run with one saved result', /reached the portal/.test(await text('highlight')) && d.stats.games === games + 1 && d.best.runner >= 600 && main.win.isVisible(), JSON.stringify(d.best));
+  check('Rift Runner keeps a steady frame rate', fps < limit && runCost < 8, `median ${runMid.toFixed(1)}, p95 ${fps.toFixed(1)} ms between frames, ${runCost.toFixed(1)} ms to draw one${battery ? ', on battery' : ''}`);
   const end = stats(); await press('again'); await until(() => A.playing, 3000); A.win.close();
   check('closing the window mid-round awards nothing and leaves no window', await until(() => !A.win && !A.playing && main.win.isVisible(), 3000) && stats() === end);
-  check('the arena keeps a steady frame rate, with no snow over it', gaps < 30, `p95 ${gaps.toFixed(1)} ms between frames, ${cost.toFixed(1)} ms to draw one`);
+  check('the arena keeps a steady frame rate, with no snow over it', gaps < limit && cost < 8, `p95 ${gaps.toFixed(1)} ms between frames, ${cost.toFixed(1)} ms to draw one`);
 }
 
 async function run(x) {

@@ -74,6 +74,43 @@ test('Storm Harvest: arrows walk the targets left to right; the pointer picks th
 });
 
 test('results are validated before anything is awarded', () => {
-  assert.ok(R.clean('thunderball', { score: 120, catches: 1, hoops: 1, stars: 1 })); assert.ok(R.clean('harvest', { score: 150, caught: 5, spawned: 9, chain: 5 }));
-  for (const [g, r] of [['thunderball', { score: 600, catches: 1, hoops: 1, stars: 1 }], ['thunderball', { score: 240, catches: 6, hoops: 0, stars: 0 }], ['harvest', { score: 9000, caught: 5, spawned: 9, chain: 5 }], ['harvest', { score: 10, caught: 9, spawned: 5, chain: 1 }], ['harvest', null], ['chess', { score: 0 }]]) assert.strictEqual(R.clean(g, r), null);
+  assert.ok(R.clean('thunderball', { score: 120, catches: 1, hoops: 1, stars: 1 })); assert.ok(R.clean('harvest', { score: 150, caught: 5, spawned: 9, chain: 5 })); assert.ok(R.clean('runner', { score: 700, metres: 600, shards: 4 }));
+  for (const [g, r] of [['thunderball', { score: 600, catches: 1, hoops: 1, stars: 1 }], ['thunderball', { score: 240, catches: 6, hoops: 0, stars: 0 }], ['harvest', { score: 9000, caught: 5, spawned: 9, chain: 5 }], ['harvest', { score: 10, caught: 9, spawned: 5, chain: 1 }], ['harvest', null], ['runner', { score: 700, metres: 601, shards: 4 }], ['runner', { score: 900, metres: 600, shards: 4 }], ['chess', { score: 0 }]]) assert.strictEqual(R.clean(g, r), null);
+});
+
+/** Jumps from the last step of every platform, once. */
+const edgeBot = (s) => { const p = s.on === null ? null : s.list[s.on]; if (p && s.x > p.x + p.w - 6) R.jump(s); };
+
+test('Rift Runner: every course can be finished with single jumps, inside the size limits', () => {
+  let shards = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const s = R.start('runner', seeded(seed)); let cracks = 0;
+    s.list.forEach((p, i) => {
+      const a = s.list[i - 1]; if (!a) return;
+      const gap = p.x - a.x - a.w; assert.ok(gap >= 69.9 && gap <= 150.1 && a.y - p.y <= 70.1, `gap ${gap} up ${a.y - p.y}`);
+      if (p.cp === undefined) assert.ok(p.w >= 180 && p.w <= 320); else assert.ok(p.x < p.cp * 1200 - 20 && p.x + p.w > p.cp * 1200 + 200, 'checkpoint has no room');
+      if (p.crack) { cracks++; assert.ok(p.x > 2400 && p.cp === undefined); }
+    });
+    assert.deepStrictEqual(s.list.filter((p) => p.cp !== undefined).map((p) => p.cp), [0, 1, 2, 3, 4, 5, 6]);
+    while (s.phase !== 'over' && s.t < 60) { edgeBot(s); R.advance(s, 1 / 120); }
+    assert.ok(s.won && s.tries === 3, `seed ${seed} fell at ${R.metres(s)} m`); assert.ok(R.clean('runner', R.result(s))); assert.strictEqual(R.result(s).metres, 600); shards += s.shards.length;
+  }
+  assert.ok(shards / 200 >= 15, `only ${shards / 200} shards on average`);
+});
+
+test('Rift Runner: the same course at 20 frames a second still never drops him through a platform', () => {
+  const s = R.start('runner', seeded(7)); while (s.x < 400) R.advance(s, 0.05); assert.strictEqual(s.y, 470); assert.notStrictEqual(s.on, null);
+});
+
+test('Rift Runner: two jumps, a dive, three falls from the last checkpoint', () => {
+  const s = R.start('runner', seeded(3)); assert.ok(!R.dive(s)); assert.ok(R.jump(s)); R.advance(s, 0.1); assert.ok(R.jump(s)); assert.ok(!R.jump(s)); assert.ok(R.dive(s)); assert.ok(s.vy >= 950);
+  while (s.cp < 1) { edgeBot(s); R.advance(s, 1 / 120); }
+  for (let left = 2; left >= 0; left--) { const best = R.total(s); while (s.phase === 'play') R.advance(s, 1 / 120); assert.strictEqual(s.tries, left); assert.ok(R.total(s) >= best); while (s.phase === 'end') R.advance(s, 1 / 120); if (left) assert.strictEqual(s.x, 1200); }
+  assert.strictEqual(s.phase, 'over'); assert.ok(!s.won);
+});
+
+test('Rift Runner: ten shards buy one rescue, and a cracked platform holds 0.9 s', () => {
+  const s = R.start('runner', seeded(4)); s.shards = Array.from({ length: 20 }, () => ({ x: 20, y: 425 })); R.advance(s, 0.05); assert.strictEqual(s.got, 20); assert.strictEqual(s.rescue, true);
+  s.on = null; s.y = 699; s.vy = 300; R.advance(s, 0.02); assert.ok(!s.rescue && s.tries === 3 && s.vy < -900);
+  const c = R.start('runner', seeded(4)); c.list = [{ x: -500, w: 9000, y: 470, cp: 0, crack: true }]; c.on = null; c.y = 469; R.advance(c, 0.05); assert.strictEqual(c.on, 0); let t = 0; while (c.on === 0) { R.advance(c, 1 / 120); t += 1 / 120; } assert.ok(Math.abs(t - 0.88) < 0.05, String(t));
 });

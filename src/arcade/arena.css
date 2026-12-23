@@ -20,12 +20,12 @@ button:focus-visible{outline:3px solid #7bfaf2;outline-offset:2px}
 .small #top h1{width:auto;margin-right:12px}
 .small #help{display:none;top:auto;bottom:calc(var(--u)*20);height:auto;padding:8px 12px}
 .small.help #help{display:flex}
-.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(94%,max(380px,calc(var(--u)*600)));max-height:96%;padding:max(16px,calc(var(--u)*40));background:#081127f5;border-radius:calc(var(--u)*14)}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(94%,max(380px,calc(var(--u)*600)));max-height:96%;overflow:auto;padding:max(16px,calc(var(--u)*40));background:#081127f5;border-radius:calc(var(--u)*14)}
 .wide{width:min(94%,calc(var(--u)*960))}
 .panel h1{margin-bottom:max(10px,calc(var(--u)*22))}
 .row{display:flex;gap:12px;margin-top:max(14px,calc(var(--u)*30))}
-#cards{display:grid;grid-template-columns:1fr 1fr;gap:max(12px,calc(var(--u)*20))}
-#cards button{display:flex;align-items:center;gap:calc(var(--u)*20);text-align:left;padding:calc(var(--u)*24);background:#13233f}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:max(12px,calc(var(--u)*20))}
+#cards button{display:flex;flex-direction:column;align-items:flex-start;gap:calc(var(--u)*14);text-align:left;padding:calc(var(--u)*24);background:#13233f}
 #cards button:hover{background:#1c3259}
 #cards img{width:calc(var(--u)*112);height:calc(var(--u)*112);flex:none}
 #cards span{display:grid;gap:max(4px,calc(var(--u)*8))}

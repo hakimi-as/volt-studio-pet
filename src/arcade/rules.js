@@ -1,9 +1,9 @@
 'use strict';
-/* Thunderball and Storm Harvest: rules only, no drawing, no clocks. Shared by the arena window, main (validation) and the tests.
+/* Thunderball, Storm Harvest and Rift Runner: rules only, no drawing, no clocks. Shared by the arena window, main (validation) and the tests.
    Units are the 1280 x 720 layout. Every form plays by the same numbers. */
 (function (root, make) { const m = make(); if (typeof module === 'object' && module.exports) module.exports = m; else root.Rules = m; })(this, () => {
-  const { sin, cos, PI, min, max, hypot, abs } = Math, STEP = 1 / 120, clamp = (v, a, b) => max(a, min(b, v));
-  const TITLES = { thunderball: 'Thunderball', harvest: 'Storm Harvest' };
+  const { sin, cos, PI, min, max, hypot, abs, floor: F } = Math, STEP = 1 / 120, clamp = (v, a, b) => max(a, min(b, v));
+  const TITLES = { thunderball: 'Thunderball', harvest: 'Storm Harvest', runner: 'Rift Runner' };
 
   // ------------------------------------------------------------------ Thunderball
   const TB = { throws: 5, g: 940, r: 34, vmin: 540, vmax: 1240, floor: 590, x: 145, y: 556, hoopX: 632, hoopR: 48, starR: 26, life: 4, rest: 1.25,
@@ -136,18 +136,89 @@
     if (s.t >= s.next) { spawn(s, 'spark'); s.next += every(s.t); }
   }
 
+  // ------------------------------------------------------------------ Rift Runner
+  const RR = { goal: 7200, metre: 12, g: 1500, jump: 615, air: 540, dive: 950, vmin: 240, vmax: 420, tries: 3, crack: 0.9, every: 1200, foot: 14, coyote: 0.08, wait: 0.8 };
+  const speed = (x) => RR.vmin + (RR.vmax - RR.vmin) * clamp(x / RR.goal, 0, 1);
+  /** Seconds in the air for one ground jump that lands `up` px higher. */
+  const airtime = (up) => (RR.jump + Math.sqrt(RR.jump * RR.jump - 2 * RR.g * up)) / RR.g;
+  /** The whole course. A platform is accepted only if a single jump from the very edge before it lands on it. */
+  function course(rand) {
+    const list = [{ x: -500, w: 1000, y: 470, cp: 0 }], shards = [];
+    let cp = 1;
+    while (list[list.length - 1].x + list[list.length - 1].w < RR.goal + 300) {
+      const a = list[list.length - 1], end = a.x + a.w, v = speed(end), broad = cp * RR.every - end < 650;      // the next one carries the checkpoint
+      let b = null;
+      for (let i = 0; i < 200 && !b; i++) {
+        const gap = 70 + 80 * rand(), y = clamp(a.y - 70 + 150 * rand(), 400, 550), reach = v * airtime(a.y - y), w = broad ? cp * RR.every + 330 - end - gap : 180 + 140 * rand();
+        if (reach >= gap + 30 && reach <= gap + w - 30) b = { x: end + gap, w, y };
+      }
+      b ||= { x: end + 110, w: broad ? cp * RR.every + 220 - end : 320, y: a.y };
+      if (broad) b.cp = cp++;
+      else if (b.x > 200 * RR.metre && b.w < v * 0.75 && rand() < 0.45) b.crack = true;
+      const kind = rand();                                                                  // over the island, over the gap, or both
+      if (b.x < RR.goal - 400 && kind < 0.7) shards.push({ x: b.x + b.w / 2, y: b.y - 75 - 60 * rand() });
+      if (b.x < RR.goal - 400 && kind > 0.35) shards.push({ x: (end + b.x) / 2, y: min(a.y, b.y) - 130 - 20 * rand() });
+      list.push(b);
+    }
+    return { list, shards };
+  }
+  function runner(rand = Math.random) {
+    return { game: 'runner', phase: 'play', t: 0, x: 0, y: 470, vy: 0, on: 0, since: 0, air: 1, far: 0, tries: RR.tries, cp: 0, got: 0, rescue: false, wait: 0, won: false, events: [], ...course(rand) };
+  }
+  const metres = (s) => min(RR.goal / RR.metre, F(s.far / RR.metre));
+  const total = (s) => metres(s) + 25 * s.got;
+  function jump(s) {
+    if (s.phase !== 'play') return false;
+    if (s.on !== null || s.since < RR.coyote) { s.vy = -RR.jump; s.on = null; s.since = 9; s.events.push('jump'); return true; }
+    if (s.air < 1) return false;
+    s.air--; s.vy = -RR.air; s.events.push('flap');
+    return true;
+  }
+  function dive(s) { if (s.phase !== 'play' || s.on !== null) return false; s.vy = max(s.vy, RR.dive); s.events.push('dive'); return true; }
+  function stepRunner(s, dt) {
+    if (s.phase === 'over') return;
+    s.t += dt;
+    for (const p of s.list) if (p.hit !== undefined) p.hit += dt;
+    if (s.phase !== 'play') {
+      if ((s.wait -= dt) > 0) return;
+      if (s.won || !s.tries) { s.phase = 'over'; s.events.push('over'); return; }
+      const i = s.list.findIndex((p) => p.cp === s.cp);
+      for (const p of s.list) delete p.hit;                                                 // broken platforms are whole again
+      Object.assign(s, { phase: 'play', x: s.cp * RR.every, y: s.list[i].y, vy: 0, on: i, air: 1, since: 0 }); s.events.push('back');
+      return;
+    }
+    const gone = (p) => p.crack && p.hit >= RR.crack, over = (p) => s.x > p.x - RR.foot && s.x < p.x + p.w + RR.foot;
+    s.x += speed(s.x) * dt; s.far = max(s.far, s.x);
+    if (s.on !== null) { if (gone(s.list[s.on]) || !over(s.list[s.on])) { s.on = null; s.since = 0; s.vy = 0; } }
+    if (s.on === null) {
+      const y0 = s.y; s.since += dt; s.vy += RR.g * dt; s.y += s.vy * dt;
+      const i = s.vy < 0 ? -1 : s.list.findIndex((p) => y0 <= p.y && s.y >= p.y && over(p) && !gone(p));   // swept, from above only
+      if (i >= 0) {
+        const p = s.list[i]; s.on = i; s.y = p.y; s.vy = 0; s.air = 1; s.events.push('land'); if (p.crack) p.hit ??= 0;
+        if (p.cp > s.cp) { s.cp = p.cp; s.events.push('checkpoint'); }
+      }
+    }
+    for (const q of s.shards) if (!q.got && hypot(q.x - s.x, q.y - (s.y - 45)) < 54) { q.got = true; s.got++; s.events.push('shard'); if (s.got % 10 === 0 && !s.rescue) { s.rescue = true; s.events.push('ready'); } }
+    if (s.x >= RR.goal) { s.won = true; s.phase = 'end'; s.wait = 1.3; s.events.push('won'); return; }
+    if (s.y > 700) {
+      if (s.rescue) { s.rescue = false; s.y = 690; s.vy = -1050; s.air = 1; s.events.push('rescue'); }
+      else { s.tries--; s.phase = 'end'; s.wait = RR.wait; s.events.push('fall'); }
+    }
+  }
+
   // ------------------------------------------------------------------ results: the only thing the arena window reports
   const int = (v, hi) => Number.isInteger(v) && v >= 0 && v <= hi;
-  function result(s) { return s.game === 'thunderball' ? { score: s.score, catches: s.catches, hoops: s.hoops, stars: s.stars } : { score: s.score, caught: s.caught, spawned: s.spawned, chain: s.best }; }
+  function result(s) { return s.game === 'runner' ? { score: total(s), metres: metres(s), shards: s.got } : s.game === 'thunderball' ? { score: s.score, catches: s.catches, hoops: s.hoops, stars: s.stars } : { score: s.score, caught: s.caught, spawned: s.spawned, chain: s.best }; }
   function clean(game, r) {
     if (!r || typeof r !== 'object') return null;
     if (game === 'thunderball') { const { score, catches, hoops, stars } = r; return [catches, hoops, stars].every((v) => int(v, 5)) && score === 40 * catches + 60 * hoops + 20 * stars ? { score, catches, hoops, stars } : null; }
     if (game === 'harvest') { const { score, caught, spawned, chain } = r; return int(spawned, 60) && int(caught, spawned) && int(chain, 5) && int(score, 50 * caught) && score % 10 === 0 ? { score, caught, spawned, chain } : null; }
+    if (game === 'runner') { const { score, metres: m, shards } = r; return int(m, 600) && int(shards, 60) && score === m + 25 * shards ? { score, metres: m, shards } : null; }
     return null;
   }
-  const start = (game, rand) => (game === 'harvest' ? harvest(rand) : thunderball(rand));
+  const start = (game, rand) => ({ harvest, runner }[game] || thunderball)(rand);
   /** Long frames are cut into 1/120 s steps so a fast ball never skips the hoop. */
-  function advance(s, dt) { const f = s.game === 'harvest' ? stepHarvest : stepThunderball; for (let left = min(dt, 0.1); left > 1e-9; left -= STEP) f(s, min(STEP, left)); }
+  function advance(s, dt) { const f = { harvest: stepHarvest, runner: stepRunner }[s.game] || stepThunderball; for (let left = min(dt, 0.1); left > 1e-9; left -= STEP) f(s, min(STEP, left)); }
 
-  return { TITLES, TB, SH, start, advance, result, clean, hoopY, aimAt, launch, preview, spawn, at, tap, cycle, picked, collect };
+  return { TITLES, TB, SH, RR, speed, airtime, metres, total, jump, dive, start, advance, result, clean, hoopY, aimAt, launch, preview, spawn, at, tap, cycle, picked, collect };
 });
