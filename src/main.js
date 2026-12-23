@@ -437,7 +437,7 @@ function applyDailyOutfit(force = false) {
 // -------------------------------------------------------------------- settings
 function setPaused(on) {
   paused = on;
-  if (on) { lw?.cancelAll('pause'); stopPowers(); }
+  if (on) { stuntNext = null; if (stunt) mainC.endScript('pause'); lw?.cancelAll('pause'); stopPowers(); }
   companions().forEach((c) => { c.brain.paused = on; });
   lastTick = process.hrtime.bigint();
   refreshMenus();
@@ -628,8 +628,8 @@ function friendMenu() {
 
 // Living Legend is opt-in. No mutation of the existing save format or original combat rules.
 const LegendBook=require('./legend/lore')
-const {route:stuntRoute}=require('./legend/dance')
-let havenWin=null,stunt=null
+const Stunts=require('./stunts')
+let havenWin=null,stunt=null,stuntNext=null
 function openHaven(){
  if(havenWin){havenWin.show();havenWin.focus();return}
  const a=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -643,49 +643,53 @@ function openHaven(){
 function availableStunt(){
  return !!mainC?.win&&!mainC.hidden&&!mainC.dragging&&!paused&&!fullscreenHidden&&!away&&!quitting&&!focusUntil&&!lw?.battle&&!lw?.theatre&&!toys?.game&&!toys?.ball&&!fx?.celebrating
 }
-function stuntStart(i){
- if(!availableStunt()||mainC.script)return
- if(prefs().reducedMotion){mainC.brain.perform(['look_up','happy']);return}
- const br=mainC.brain,d=mainC.displayFor(br.x,br.y)
- if(mainC.startStage({x:br.x,y:br.y,onEnd:()=>{
- stunt=null
- for(const win of fx.wins.values())if(!win.isDestroyed())win.webContents.send('legend:stunt',null)
- fx.stunt=false
- if(!quitting)fx.sync()
- }})){
- stunt={i,age:0,d:d.id,script:mainC.script}
- fx.stunt=true;fx.sync(world.surfaces)
- }
-}
-function stuntTick(dt){
- if(!stunt)return
- const screens=screen.getAllDisplays()
- let d=screens.find(v=>v.id===stunt.d)
- if(mainC.script!==stunt.script)return
- if(!d||!availableStunt()||prefs().reducedMotion||stunt.age>=6)return mainC.endScript('done')
- stunt.age+=Math.min(.1,dt)
- const i=stunt.i,p=stunt.age/6
- // Keep the script at one physical scale. EndScript restores the starting floor.
- if(i===1&&p>=.5&&!stunt.crossed){
-  stunt.crossed=true
-  const target=screens.find(other=>other.id!==d.id&&other.scaleFactor===d.scaleFactor)
-  if(target){
-   const old=fx.wins.get(d.id)
-   if(old&&!old.isDestroyed())old.webContents.send('legend:stunt',null)
-   stunt.d=stunt.script.displayId=target.id
-   d=target
+function stuntStart(i) {
+  if (!availableStunt() || mainC.script) return;
+  const br = mainC.brain;
+  if (prefs().reducedMotion) { br.perform(['look_up', 'happy']); return; }
+  mainC.stopPower();
+  if (br.surfaceId !== null) br.loseFooting();                          // stunts begin on the floor: hop down first
+  if (br.mode !== 'ground') { stuntNext = { i, until: Date.now() + 6000 }; if (br.mode === 'air') br.perform([]); return; }
+  stuntNext = null;
+  const d = mainC.displayFor(br.x, br.y), sb = mainC.screenBounds(d);
+  const plan = Stunts.plan(i, d.workArea, { x: br.x, facing: br.facing, px: mainC.px, openLeft: sb.openLeft, openRight: sb.openRight }, world.surfaces, world.cursor);
+  if (!mainC.startStage({ x: br.x, y: br.y, facing: plan.map.dir, restore: { x: br.x, y: br.y, drop: true }, onEnd: () => { stunt = null; fx.setStorm('stunt', null); } })) return;
+  stunt = { ...plan, px: mainC.px, age: 0, held: 0, d: d.id, script: mainC.script, cursor: { ...world.cursor } };
+  if (i === 1) {                                                         // a second screen at the same scale: walk out over there
+    const other = screen.getAllDisplays().find((v) => v.id !== d.id && v.scaleFactor === d.scaleFactor);
+    if (other) { stunt.other = { id: other.id, map: Stunts.plan(1, other.workArea, { x: other.workArea.x + other.workArea.width / 2, facing: plan.map.dir, px: mainC.px }).map }; stunt.p.part = 1; }
   }
- }
- const wa=d.workArea,s=mainC.px
- const at=stuntRoute(i,p,wa,world.surfaces,world.cursor,s)
- mainC.setStage(at.x,at.y,at.pose,at.dir)
- const w=fx.wins.get(stunt.d)
- if(w&&!w.isDestroyed()&&!w.webContents.isLoading())w.webContents.send('legend:stunt',{i,p,s,x:at.x-wa.x,y:at.y-wa.y})
+  stuntTick(0);
+}
+function stuntTick(dt) {
+  if (stuntNext && Date.now() > stuntNext.until) stuntNext = null;
+  if (stuntNext && mainC.brain.mode === 'ground' && !stunt) return stuntStart(stuntNext.i);
+  if (!stunt) return;
+  const st = stunt, i = st.i;
+  if (mainC.script !== st.script) return;
+  if (st.age === 0 && prefs().effects !== 'off' && !fx.ready(st.d) && st.held < 1.5) st.held += dt; else st.age += Math.min(0.1, dt);
+  if (st.other && st.age >= 2.02 && st.p.part === 1) { st.map = st.other.map; st.p.part = 2; st.d = st.script.displayId = st.other.id; }
+  const d = screen.getAllDisplays().find((v) => v.id === st.d);
+  if (!d || mainC.px !== st.px || !availableStunt() || prefs().reducedMotion || !Stunts.track(st, world.surfaces)) return mainC.endScript('cancel');
+  const wa = d.workArea, m = st.map, t = Math.min(st.age, Stunts.DUR[i] - 0.001);
+  if (i === 2) { st.p.cx = (world.cursor.x - m.ox) / (m.dir * m.k); st.p.cy = 423 + (world.cursor.y - m.oy) / m.k; st.p.still = Math.hypot(world.cursor.x - st.cursor.x, world.cursor.y - st.cursor.y) < 4 ? 1 : 0; }
+  const o = Stunts.body(i, t, st.p), x = Stunts.screenX(m, o.x), y = Stunts.screenY(m, o.y), cut = o.cut && o.cut.map((v) => Stunts.screenX(m, v)).sort((a, b) => a - b);
+  st.script.restore = { x, y, drop: true };
+  if (st.age >= Stunts.DUR[i]) {
+    const id = i === 0 ? st.ids[1] : i === 5 ? st.ids[0] : null;
+    if (id !== null) st.script.restore.surfaceId = id;
+    return mainC.endScript('done');
+  }
+  mainC.setStage(x, y, Engine.animations[o.id].name, o.dir * m.dir, { rot: o.rot * m.dir, frame: o.f, cut, stunt: { i, t } });
+  if (prefs().effects === 'off') return fx.setStorm('stunt', null);
+  const l = mainC.look(), old = fx.storms.get('stunt');
+  fx.setStorm('stunt', { displayId: st.d, raised: old?.displayId === st.d && old.raised,
+    light: { kind: 'stunt', i, t, p: st.p, map: { ...m, ox: m.ox - wa.x, oy: m.oy - wa.y }, look: { form: l.form, gear: l.gear, dye: l.dye }, quality: QUALITY[prefs().effects] } });
 }
 function legendMenus(){
  return [{label:'The Living Legend…',click:openHaven},{label:'Desktop stunts',submenu:[
  ...LegendBook.modes.map((label,i)=>({label,click:()=>stuntStart(i)})),
- {type:'separator'},{label:'End stunt',click:()=>{if(stunt)mainC.endScript('cancel')}}]}]
+ {type:'separator'},{label:'End stunt',click:()=>{stuntNext=null;if(stunt)mainC.endScript('cancel')}}]}]
 }
 
 function petMenu(c = mainC) {

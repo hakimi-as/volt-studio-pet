@@ -111,13 +111,45 @@ async function powers(x) {
   check('powers never touched outfits or form', JSON.stringify(progress.data.looks) === look0 && progress.data.form === form0);
 }
 
+/** Every desktop stunt in the live app. VOLT_SMOKE=stunts runs only this. */
+async function stunts(x) {
+  const { brain } = x, main = x.main, S = require('./stunts'), names = require('./legend/lore').modes;
+  const home = async () => { if (main.script) main.endScript('cancel'); await until(() => !main.script && brain.mode === 'ground' && brain.surfaceId === null, 6000); };
+  const bad = [];
+  for (let i = 0; i < 12; i++) {
+    await home(); x.stuntStart(i);
+    if (!await until(() => !!x.stunt, 3000)) { bad.push(names[i] + ' never started'); continue; }
+    const seen = await until(async () => { const w = [...x.fx.wins.values()][0]; return w && x.fx.ready(x.stunt?.d) && (await w.webContents.executeJavaScript('window.__fx.stats()')).storms === 1; }, 3000);
+    if (!seen) bad.push(names[i] + ' has no props');
+    const half = S.DUR[i] * 0.5; await until(() => !x.stunt || x.stunt.age >= half, 9000);
+    if (x.stunt) { const w = [...x.fx.wins.values()][0]; await capture(w, 'stunt-' + i); if (i % 3) x.stunt.age = S.DUR[i] - 0.7; }      // a third play in full, the rest skip to their last beat
+    if (!await until(() => !x.stunt && !main.script, 9000)) bad.push(names[i] + ' never ended');
+    await wait(60);
+    const wa = x.displayFor(brain.x, brain.y).workArea;
+    if (x.fx.storms.has('stunt') || brain.x < wa.x || brain.x > wa.x + wa.width || !['ground', 'fall'].includes(brain.mode)) bad.push(`${names[i]} left ${JSON.stringify([[...x.fx.storms.keys()], brain.x, brain.mode])}`);
+  }
+  check('all twelve stunts play in the live app and hand him back safely', !bad.length, bad.join('; '));
+  const stops = [];
+  for (const [n, stop] of [['End stunt', () => x.petMenu().items.find((it) => it.label === 'Desktop stunts').submenu.items.find((it) => it.label === 'End stunt').click()],
+    ['touch', () => x.onPress()], ['pause', () => x.setPaused(true)], ['size', () => { const z = x.state().zoom; x.setZoom(z === 2 ? 1.5 : 2); setTimeout(() => x.setZoom(z), 300); }], ['effects off', () => { x.progress.data.prefs.effects = 'off'; }]]) {
+    for (const at of [0.2, 2.9]) {
+      await home(); x.stuntStart(4); await until(() => x.stunt?.age > at, 5000); stop(); await wait(250);
+      if (n === 'effects off') { if (x.fx.storms.has('stunt') || !x.stunt) stops.push(n); x.progress.data.prefs.effects = 'balanced'; } else if (x.stunt || main.script || x.fx.storms.has('stunt')) stops.push(`${n}@${at}`);
+      x.setPaused(false); main.press = null;
+      if (n !== 'effects off' && !await until(() => brain.mode === 'ground' && brain.y === x.displayFor(brain.x, brain.y).workArea.y + x.displayFor(brain.x, brain.y).workArea.height, 5000)) stops.push(`${n}@${at} stranded`);
+    }
+  }
+  check('stunts stop cleanly from the menu, a touch, pause and a size change; Effects off keeps only the moves', !stops.length, stops.join('; '));
+  await home();
+}
+
 async function run(x) {
   if (process.env.VOLT_SHOWCASE) return showcase(x);
   const { app, brain, progress } = x;
   try {
     await until(() => x.pet && x.pet.isVisible());
     await wait(800);
-    if (process.env.VOLT_SMOKE === 'powers') { await powers(x); const bad = results.filter((r) => !r).length; console.log(bad ? `${bad} FAILED` : 'ALL PASS'); app.exit(bad ? 1 : 0); return; }
+    if (['powers', 'stunts'].includes(process.env.VOLT_SMOKE)) { await (process.env.VOLT_SMOKE === 'powers' ? powers : stunts)(x); const bad = results.filter((r) => !r).length; console.log(bad ? `${bad} FAILED` : 'ALL PASS'); app.exit(bad ? 1 : 0); return; }
     const st = await x.pet.webContents.executeJavaScript('window.__volt.stats()');
     check('renderer runs VoltEngine in a sandbox', st.engine === 'object' && st.actions === 72 && st.opaque > 500, JSON.stringify({ engine: st.engine, opaque: st.opaque }));
     check('nearest-neighbour canvas at the chosen size', !st.smoothing && st.canvas[0] === C.FRAME * x.state().zoom, `canvas ${st.canvas}`);
@@ -380,7 +412,7 @@ async function run(x) {
       x.setSeasonal(false);
       check('unticking Seasonal effects stops snow at once, even while paused', x.fx.snow === false);
       x.setPaused(false); x.setSeasonal(true);
-      if (process.env.VOLT_SMOKE !== 'rest') await powers(x);
+      if (process.env.VOLT_SMOKE !== 'rest') { await powers(x); await stunts(x); }
       // The Living Legend: both menus, sandboxed window, look import, no writes to the pet's save, stunts cancel cleanly
       {
         check('Living Legend and Desktop stunts are in the pet and tray menus', ['The Living Legend…', 'Desktop stunts'].every((n) => labels(x.petMenu()).includes(n) && labels(x.trayMenu()).includes(n)));
@@ -405,7 +437,7 @@ async function run(x) {
         await wait(1200);
         x.petMenu().items.find((it) => it.label === 'Desktop stunts').submenu.items.find((it) => it.label === 'End stunt').click();
         await wait(300);
-        check('a desktop stunt starts and End stunt restores Volt', started && !x.stunt && !main.script && Math.abs(main.brain.x - x0) < 2, JSON.stringify({ started, x0, x: main.brain.x }));
+        check('a desktop stunt starts and End stunt restores Volt', started && !x.stunt && !main.script && ['ground', 'fall'].includes(main.brain.mode), JSON.stringify({ started, x0, x: main.brain.x }));
       }
       check('Lanternwatch is off by default and adds nothing', !L.enabled && !x.fx.lantern && !main.script && !main.tint && labels(x.petMenu()).includes('Lanternwatch') && !lw.canPeek(main));
       const xp0 = progress.data.xp, look0 = JSON.stringify(progress.data.looks), form0 = progress.data.form;

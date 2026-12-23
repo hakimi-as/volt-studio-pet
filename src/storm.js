@@ -72,7 +72,7 @@
   /** Mouth, horn and tail of the last body(), in sheet px. */
   function sockets(p) {
     const at = (X, Y) => [X + 32, Y + 46], m = 4.5 + 0.52 * p.mouth, a = p.angle;
-    return { mouth: at(p.X + 8 * cos(a) - m * sin(a), p.Y + 8 * sin(a) + m * cos(a)), horn: at(p.X - 4, p.Y - 13), tail: at(p.tx, p.ty), chest: at(p.sx, p.sy) };
+    return { mouth: at(p.X + 8 * cos(a) - m * sin(a), p.Y + 8 * sin(a) + m * cos(a)), horn: at(p.X - 4, p.Y - 13), tail: at(p.tx, p.ty), chest: at(p.sx, p.sy), paw: at(p.sx + 1 + p.legs[1][0], 85 + p.legs[1][1] + (p.lift || 0)) };
   }
 
   /** Renderers trust nothing that arrives by message. */
@@ -315,8 +315,10 @@
     if (i === 7) for (let j = 0; j < 3; j++) { const u = bell(0.68 + j * 0.18, 1.26 + j * 0.18, 2.16, 2.86, t); oval(x, y - 175, u * 239, u * 70, C, u, 3, (j - 1) * 1.07 * (1 - s(1.3, 2.39, t)) - 0.29); shine(x + 226 * u, y - 204, 14, C, u); }
     g.restore();
   }
+  /** The same brushes for another scene (stunts, games). */
+  function kit(ctx, color, density, hairline) { g = ctx; C = color; dens = density; thin = hairline; return { oval, line, poly, glow, shine, trench, bolt, pop, ring }; }
   /** Forget textures between powers. */
   function forget() { textures = {}; tile = null; }
 
-  return { FORMS, COLORS, CUES, ENDS, HIT, duration, state, offset, body, sockets, clean, cleanLight, draw, forget, AURA_FROM, AURA_END, cleanAura, drawAura };
+  return { math: { clamp, s, step, bell, pulse, mix, fract, rand }, kit, FORMS, COLORS, CUES, ENDS, HIT, duration, state, offset, body, sockets, clean, cleanLight, draw, forget, AURA_FROM, AURA_END, cleanAura, drawAura };
 });

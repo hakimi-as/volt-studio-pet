@@ -2,7 +2,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const L = require('../src/legend/lore')
-const {route} = require('../src/legend/dance')
 const E = require('../assets/engine/VoltEngine')
 test('All 384 boss, form and guardian combinations finish and replay deterministically', () => {
  for (let n=0;n<12;n++) for (let form=0;form<8;form++) for(let ally=0;ally<4;ally++) {
@@ -51,14 +50,6 @@ test('Branching story unlocks and personality',()=>{
  assert.ok(!L.awake(s,8));s.path=2;assert.ok(L.awake(s,8))
  L.gain(s,7,'Hello');assert.equal(L.personality(s),'Protective')
  s.final=1;assert.ok(L.title(s)[5]);assert.ok(L.awake(s,9))
-})
-test('Desktop stage routes use valid poses on offset screens',()=>{
- const names=new Set(E.animations.map(x=>x.name))
- for (let i=0;i<12;i++) for(let step=0;step<=60;step++) {
-  let at=route(i,step/60,{x:-1440,y:100,width:1440,height:780},[{left:-1320,right:-490,top:500}],{x:550,y:-400},2)
-  assert.ok(at.x>=-1440&&at.x<=(i===7?120:0));assert.ok(at.y>=100&&at.y<=880)
-  assert.ok(names.has(at.pose))
- }
 })
 test('Invasion preferences, relic sets and backups survive round trips',()=>{
  const first=L.fresh()

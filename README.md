@@ -276,7 +276,7 @@ A full adventure in its own window. Open it from right-click (or the tray) ▸ *
 
 **P** pauses and **Esc** returns home. **Less motion** removes camera jolts and heavy effects. Sound is off until you turn it on. The last battle can be replayed, and replays never give rewards.
 
-**Desktop stunts.** Right-click ▸ **Desktop stunts** makes the real pet perform a 6-second routine on your desktop. Some routines use window tops or cross to a second monitor with the same scaling. Click him or choose **End stunt** to stop. Stunts don't run while he's paused, dragged, hidden or in focus mode, during fullscreen apps or Lanternwatch battles, or with Reduced motion on.
+**Desktop stunts.** Right-click ▸ **Desktop stunts** makes the real pet perform one of twelve scenes on your desktop, from 3.6 to 12 seconds long, with their own props. Some routines use window tops or cross to a second monitor with the same scaling. Click him or choose **End stunt** to stop. Stunts don't run while he's paused, dragged, hidden or in focus mode, during fullscreen apps or Lanternwatch battles, or with Reduced motion on.
 
 **Saves.** The adventure keeps its own save in a separate browser storage area (`volt.livinglegend.v1`), apart from `volt-save.json`. Use **Journal ▸ Back up adventure** to keep a copy.
 
@@ -419,7 +419,7 @@ src/
   legend/
     lore.js          data, save validation, combat simulation, replay
     app.js, draw.js, light.js, gif.js, index.html   the adventure window
-    dance.js, props.js   desktop stunt routes and props        preload.js   reads the desktop look only
+    ../stunts.js           desktop stunts: moves and props       preload.js   reads the desktop look only
 assets/              engine, atlas, wardrobe, looks, lanternwatch and legend art
 art-source/          original artwork (not shipped)
 tools/               icon and art tools (not shipped)

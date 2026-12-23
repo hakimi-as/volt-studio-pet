@@ -8,7 +8,7 @@ const path = require('path');
 class Fx {
   constructor(ctx) { this.ctx = ctx; this.wins = new Map(); this.snow = false; this.fireworksUntil = 0; this.countdownTo = 0; this.hidden = false; this.lantern = null; this.storms = new Map(); }
 
-  get active() { return !!this.stunt || this.storms.size > 0 || this.snow || !!this.lantern || Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
+  get active() { return this.storms.size > 0 || this.snow || !!this.lantern || Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
   /** Busy with something that outranks Lanternwatch's ambient events (fireworks, countdown). */
   get celebrating() { return Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
 
@@ -35,7 +35,7 @@ class Fx {
       if (w && !w.isDestroyed() && !w.webContents.isLoading()) w.webContents.send('storm', [...this.storms.values()].filter((v) => v.displayId === id).map((v) => v.light));
     }
     if (s && !s.under && !s.raised && this.ready(s.displayId)) { s.raised = true; this.wins.get(s.displayId).moveTop(); }
-    if (!s && !this.storms.size) this.ctx.raisePets?.();
+    if (!s && !old.under && ![...this.storms.values()].some((v) => !v.under)) this.ctx.raisePets?.();
     return true;
   }
   ready(id) { const w = this.wins.get(id); return !!w && !w.isDestroyed() && !w.webContents.isLoading() && w.isVisible(); }

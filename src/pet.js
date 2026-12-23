@@ -1,5 +1,5 @@
 'use strict';
-/* global VoltEngine, LanternPalette, Storm */
+/* global VoltEngine, LanternPalette, Storm, Stunts */
 // Draws Volt with the supplied engine. Main decides what to show; this only renders and hit-tests.
 
 const S = 160;
@@ -10,7 +10,7 @@ tile.width = tile.height = S;
 const tctx = tile.getContext('2d');
 const actionIndex = Object.fromEntries(VoltEngine.animations.map((a, i) => [a.name, i]));
 
-let zoom = 2, look = null, cur = { action: 'idle', frame: 0, flip: false }, img = null, pose = null, tint = null, storm = null;
+let zoom = 2, look = null, cur = { action: 'idle', frame: 0, flip: false }, img = null, pose = null, tint = null, storm = null, stunt = null;
 let cache = new Map();            // current look only: 'action|frame|tint' -> ImageData (recent ones)
 let clickThrough = false, pressed = false, over = false, mouse = null;
 let rendered = 0;
@@ -34,9 +34,10 @@ function frameData(action, f) {
 
 /** A power's frame: the live outfit and tint on the posed body. Never cached: every tick differs. */
 function powerFrame() {
-  const q = Storm.state(storm.i, storm.kind, storm.age), zero = [0, 0, 0, 0, 0, 0];
-  let px = Storm.body(VoltEngine, look, q);
-  if (tint) px = LanternPalette.tintFrame(px, Storm.body(VoltEngine, look, q, zero), Storm.body(VoltEngine, look, q, zero, 0), look.form, tint.to, tint.mix, tint.from);
+  const zero = [0, 0, 0, 0, 0, 0], q = storm && Storm.state(storm.i, storm.kind, storm.age);
+  const paint = storm ? (gear, dye) => Storm.body(VoltEngine, look, q, gear, dye) : (gear, dye) => Stunts.sheet(VoltEngine, look, stunt.i, stunt.t, actionIndex[cur.action], cur.frame, gear, dye);
+  let px = paint();
+  if (tint) px = LanternPalette.tintFrame(px, paint(zero), paint(zero, 0), look.form, tint.to, tint.mix, tint.from);
   rendered++;
   return new ImageData(new Uint8ClampedArray(px), S, S);
 }
@@ -46,7 +47,8 @@ function cleanPose(p) {
   if (!p || typeof p !== 'object') return null;
   const num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
   if (!num(p.ax, -400, 560) || !num(p.ay, -400, 560) || !num(p.rot, -3.2, 3.2) || Math.abs(p.fx) !== 1 || Math.abs(p.fy) !== 1) return null;
-  return { ax: p.ax, ay: p.ay, rot: p.rot, fx: p.fx, fy: p.fy, hidden: p.hidden === true };
+  return { ax: p.ax, ay: p.ay, rot: p.rot, fx: p.fx, fy: p.fy, hidden: p.hidden === true,
+    cut: Array.isArray(p.cut) && p.cut.length === 2 && p.cut.every((v) => num(v, -1e5, 1e5)) ? p.cut : null };
 }
 /** Window art px -> sheet px through the current pose (the click mask follows the drawing exactly). */
 function toSheet(wx, wy) {
@@ -65,7 +67,7 @@ function resize() {
 function draw() {
   if (!look || actionIndex[cur.action] === undefined) return;
   img = null;
-  if (storm) try { img = powerFrame(); } catch (e) { console.error('power frame', e); }
+  if (storm || stunt) try { img = powerFrame(); } catch (e) { console.error('power frame', e); }
   img ||= frameData(cur.action, cur.frame);                       // fallback: the original strip
   tctx.putImageData(img, 0, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -74,8 +76,10 @@ function draw() {
   if (pose?.hidden) { if (mouse) hitTest(mouse.x, mouse.y); return; }
   if (pose) {                                                     // peek: crop is the window edge, tilt about the feet
     ctx.setTransform(zoom, 0, 0, zoom, 0, 0);
+    if (pose.cut) { ctx.save(); ctx.beginPath(); ctx.rect(pose.cut[0], -S, pose.cut[1] - pose.cut[0], 3 * S); ctx.clip(); }   // half through a portal
     ctx.translate(pose.ax, pose.ay); ctx.rotate(pose.rot); ctx.scale(pose.fx, pose.fy);
     ctx.drawImage(tile, -80, -133, S, S);
+    if (pose.cut) ctx.restore();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   } else {
     if (cur.flip) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }   // mirror the whole frame
@@ -88,6 +92,7 @@ function draw() {
 
 function alphaAt(cssX, cssY) {
   if (!img || pose?.hidden) return 0;
+  if (pose?.cut) { const wx = (cssX * window.devicePixelRatio) / zoom; if (wx < pose.cut[0] || wx > pose.cut[1]) return 0; }
   const [x, y] = toSheet((cssX * window.devicePixelRatio) / zoom, (cssY * window.devicePixelRatio) / zoom);
   if (x < 0 || y < 0 || x >= S || y >= S) return 0;
   return img.data[(y * S + x) * 4 + 3];
@@ -121,6 +126,7 @@ window.volt.on('frame', (f) => {
   cur = f;
   pose = cleanPose(f.pose);
   storm = look && f.storm?.i === look.form ? Storm.clean(f.storm) : null;
+  stunt = look && f.stunt && Number.isInteger(f.stunt.i) && Number.isFinite(f.stunt.t) ? f.stunt : null;
   const t = typeof LanternPalette !== 'undefined' ? LanternPalette.cleanTint(f.tint) : null;
   if ((t && t.to + '/' + t.from + '/' + t.mix) !== (tint && tint.to + '/' + tint.from + '/' + tint.mix)) tint = t;
   draw();

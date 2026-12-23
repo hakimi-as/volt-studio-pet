@@ -140,12 +140,12 @@ class Companion {
 
   sendFrame(force = false) {
     if (!this.win) return;
-    const b = this.brain, th = this.thought && Date.now() < this.thought.until ? this.thought.icon : null;
+    const b = this.brain, more = this.script?.more, frame = more?.frame ?? b.frame, th = this.thought && Date.now() < this.thought.until ? this.thought.icon : null;
     const pose = this.script?.pose || null, tint = this.tint, storm = this.power();
-    const key = `${b.anim}|${b.frame}|${b.facing}|${th}|${pose ? [pose.ax, pose.ay, pose.rot, pose.fx, pose.fy, pose.hidden].map((v) => (typeof v === 'number' ? v.toFixed(2) : v)).join(',') : ''}|${tint ? tint.to + '>' + tint.from + '@' + tint.mix : ''}|${storm ? storm.kind + storm.age : ''}`;
+    const key = `${b.anim}|${frame}|${more ? more.stunt.t + '/' + this.script.pose?.cut : ''}|${b.facing}|${th}|${pose ? [pose.ax, pose.ay, pose.rot, pose.fx, pose.fy, pose.hidden].map((v) => (typeof v === 'number' ? v.toFixed(2) : v)).join(',') : ''}|${tint ? tint.to + '>' + tint.from + '@' + tint.mix : ''}|${storm ? storm.kind + storm.age : ''}`;
     if (!force && key === this.lastSent) return;
     this.lastSent = key;
-    this.win.webContents.send('frame', { action: b.anim, frame: b.frame, flip: b.flipped, thought: b.sleeping ? null : th, headY: this.margins.top, pose, tint, storm });
+    this.win.webContents.send('frame', { action: b.anim, frame, stunt: more?.stunt || null, flip: b.flipped, thought: b.sleeping ? null : th, headY: this.margins.top, pose, tint, storm });
   }
 
   /** Show a thought bubble for a few seconds. */
@@ -348,13 +348,14 @@ Object.assign(Companion.prototype, {
     this.runScript(0);
     return true;
   },
-  setStage(x, y, anim, facing = 1) {
+  setStage(x, y, anim, facing = 1, more = null) {
     const s = this.script;
     if (!s || s.kind !== 'stage') return;
     if (Number.isFinite(x)) s.x = x;
     if (Number.isFinite(y)) s.y = y;
     if (anim && this.ctx.A.clips[anim]) s.anim = anim;
     s.facing = facing < 0 ? -1 : 1;
+    s.more = more;                                                 // stunts: { rot, frame, cut: [left, right] DIP, stunt: { i, t } }
   },
 
   runScript(dt) {
@@ -365,7 +366,7 @@ Object.assign(Companion.prototype, {
     let pose, clip = d.workArea;
     if (s.kind === 'stage') {
       br.script(s.anim, s.facing);
-      pose = { ax: s.x, ay: s.y, rot: 0, fx: s.facing, fy: 1 };
+      pose = { ax: s.x, ay: s.y, rot: s.more?.rot || 0, fx: s.facing, fy: 1 };
     } else {
       s.t += Math.min(Math.max(dt, 0), C.MAX_DT);
       const a = Peek.at(s.plan, s.t);
@@ -386,6 +387,7 @@ Object.assign(Companion.prototype, {
     const placed = Peek.placeWindow(pose, side, px, clip);
     s.win = placed.win;
     s.pose = { ...placed.pose, hidden: !!pose.hidden };
+    if (s.more?.cut) s.pose.cut = s.more.cut.map((v) => Math.max(-1e4, Math.min(1e4, (v - placed.win.x) / px)));
   },
 
   /** Stop any script and hand him back to normal life on a valid floor. */
@@ -398,6 +400,8 @@ Object.assign(Companion.prototype, {
     this.brain.surfaceId = null; this.perchRect = null;
     this.brain.endScript(Math.min(Math.max(at.x, sb.left), sb.right), sb.floor);
     if (this.brain.mode === 'script') this.brain.reset(Math.min(Math.max(at.x, sb.left), sb.right), sb.floor);
+    if (at.surfaceId != null) { this.brain.surfaceId = at.surfaceId; this.brain.y = at.y; }        // he stays on the window he reached
+    else if (at.drop && sb.floor - at.y > 6 * this.px) { this.brain.y = Math.max(at.y, sb.top); this.brain.loseFooting(); }   // cut short in the air: gravity, not a snap
     this.lastPlaced = ''; this.lastSent = '';
     this.place(); this.sendFrame(true);
     try { s.onEnd?.(reason); } catch (e) { console.error('lanternwatch onEnd', e); }
