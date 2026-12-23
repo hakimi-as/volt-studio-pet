@@ -14,6 +14,13 @@ module.exports = {
   TICK_MS: 33,                 // movement uses real elapsed time; this is just the cadence
   MAX_DT: 0.1,
 
+  // Preferences picked from a list; the first is the default.
+  CHOICES: { aura: ['dynamic', 'off', 'subtle', 'cinematic'], auraRate: ['normal', 'rare', 'frequent'], cosmetic: ['loop', 'dynamic', 'off'],
+    effects: ['balanced', 'off', 'low', 'ultra'], flash: ['reduced', 'off', 'full'] },
+
+  // Natural aura triggers: an action starting -> the event AuraDirector listens for (turns and pauses are seen in companion.js).
+  AURA_EDGES: { sneeze: 'hiccup', run: 'sprint', fly: 'downstroke', land: 'land', happy: 'finFlick', shake: 'finFlick', wing_display: 'unfold', stretch: 'unfold' },
+
   // Horizontal travel per action, art px/s, matched to each strip's stride.
   TRAVEL: { walk: 24, sneak: 12, prance: 34, run: 72, chase_spark: 50, hop: 30, jump: 26, skid: 0,
             fly: 70, glide: 48, swoop: 95, dive: 30 },

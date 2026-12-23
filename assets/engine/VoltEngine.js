@@ -260,11 +260,11 @@ function draw(id,f){
  case 'celebrate':move(0,-R(10*k));p.angle=-.3*k;p.open=.32*k;p.tilt=.12;p.legs[1]=[10*k,-13*k];M(3);E('happy');break
  }
  buf=new Uint8Array(S*S)
- clips=[];morph(p,n,f,s,c);let {X,Y,sx,sy,open,tilt}=p;ambient(p,f,s,c)
+ clips=[];morph(p,n,f,s,c);if(VoltEngine.pose)VoltEngine.pose(p);VoltEngine.joints=p;let {X,Y,sx,sy,open,tilt}=p;ambient(p,f,s,c)
  leg(p,2);leg(p,3)
  if(open>.27&&V!==3&&V!==4)wing(sx+4,sy-5,open*.89,tilt+.19,true,p.flap)
  tail(p);torso(p);leg(p,0);leg(p,1);gearBody(p);if((V!==3&&V!==4)||p.flap!=null||open>.51)wing(sx-2,sy-5,open,tilt,false,p.flap);back(p,f,s,c);collar(p,f,s,c);mane(p);head(p);crest(p,f);wear(p,f,s,c)
- effects(n,p,f,s,c,k,h,z)
+ if(!VoltEngine.pose)effects(n,p,f,s,c,k,h,z)
  if(clips.length)throw Error([V,n,f,clips.length,clips[0]])
  return buf
 }

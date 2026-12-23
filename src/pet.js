@@ -1,5 +1,5 @@
 'use strict';
-/* global VoltEngine, LanternPalette */
+/* global VoltEngine, LanternPalette, Storm */
 // Draws Volt with the supplied engine. Main decides what to show; this only renders and hit-tests.
 
 const S = 160;
@@ -10,7 +10,7 @@ tile.width = tile.height = S;
 const tctx = tile.getContext('2d');
 const actionIndex = Object.fromEntries(VoltEngine.animations.map((a, i) => [a.name, i]));
 
-let zoom = 2, look = null, cur = { action: 'idle', frame: 0, flip: false }, img = null, pose = null, tint = null;
+let zoom = 2, look = null, cur = { action: 'idle', frame: 0, flip: false }, img = null, pose = null, tint = null, storm = null;
 let cache = new Map();            // current look only: 'action|frame|tint' -> ImageData (recent ones)
 let clickThrough = false, pressed = false, over = false, mouse = null;
 let rendered = 0;
@@ -30,6 +30,15 @@ function frameData(action, f) {
   cache.set(k, data);
   if (cache.size > 120) cache.delete(cache.keys().next().value);    // keep recent frames only
   return data;
+}
+
+/** A power's frame: the live outfit and tint on the posed body. Never cached: every tick differs. */
+function powerFrame() {
+  const q = Storm.state(storm.i, storm.kind, storm.age), zero = [0, 0, 0, 0, 0, 0];
+  let px = Storm.body(VoltEngine, look, q);
+  if (tint) px = LanternPalette.tintFrame(px, Storm.body(VoltEngine, look, q, zero), Storm.body(VoltEngine, look, q, zero, 0), look.form, tint.to, tint.mix, tint.from);
+  rendered++;
+  return new ImageData(new Uint8ClampedArray(px), S, S);
 }
 
 /** Peek / battle pose from main, validated: anchor inside a sane range, mirror is +-1, small tilt. */
@@ -55,7 +64,9 @@ function resize() {
 
 function draw() {
   if (!look || actionIndex[cur.action] === undefined) return;
-  img = frameData(cur.action, cur.frame);
+  img = null;
+  if (storm) try { img = powerFrame(); } catch (e) { console.error('power frame', e); }
+  img ||= frameData(cur.action, cur.frame);                       // fallback: the original strip
   tctx.putImageData(img, 0, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -109,6 +120,7 @@ window.volt.on('look', (l) => { look = l; cache = new Map(); draw(); });
 window.volt.on('frame', (f) => {
   cur = f;
   pose = cleanPose(f.pose);
+  storm = look && f.storm?.i === look.form ? Storm.clean(f.storm) : null;
   const t = typeof LanternPalette !== 'undefined' ? LanternPalette.cleanTint(f.tint) : null;
   if ((t && t.to + '/' + t.from + '/' + t.mix) !== (tint && tint.to + '/' + tint.from + '/' + tint.mix)) tint = t;
   draw();
@@ -191,7 +203,7 @@ window.__volt = {
   stats: () => {
     let opaque = 0;
     if (img) for (let i = 3; i < img.data.length; i += 4) if (img.data[i]) opaque++;
-    return { pose, tint, evo: evo?.phase || null, thought: cur.thought || null, engine: typeof VoltEngine, actions: VoltEngine.animations.length, rendered, opaque, cached: cache.size,
+    return { pose, tint, storm: storm && { ...storm }, evo: evo?.phase || null, thought: cur.thought || null, engine: typeof VoltEngine, actions: VoltEngine.animations.length, rendered, opaque, cached: cache.size,
       canvas: [canvas.width, canvas.height], dpr: window.devicePixelRatio, look, cur, smoothing: ctx.imageSmoothingEnabled };
   },
   hitAt: (artX, artY) => alphaAt(((artX + 0.5) * zoom) / window.devicePixelRatio, ((artY + 0.5) * zoom) / window.devicePixelRatio) > 0,

@@ -45,8 +45,70 @@ async function showcase(x) {
   lw.startBattle('showcase'); await wait(3500); await shot('desktop-battle');
   await wait(2500); await shot('desktop-battle-2');
   lw.cancelAll('showcase'); await wait(1500);
+  lw.setEnabled(false); x.setBuddy(false); x.setSandbox(true);
+  for (const i of [0, 5, 7]) { x.setForm(i); await wait(1500); x.main.brain.previewPower(); await until(() => x.brain.stepT > require('./storm').CUES[i] - 0.15, 9000); await shot('desktop-charge-' + i); await until(() => x.brain.stepT > require('./storm').CUES[i] + 0.3, 3000); await shot('desktop-power-' + i); await wait(3500); }
   x.fx.setSnow(true); await wait(9000); await shot('desktop-snow');
   x.fx.setSnow(false); back.destroy(); x.app.quit();
+}
+
+/** Stormbound powers: one actor, one overlay, one reward, clean cancel. VOLT_SMOKE=powers runs only this, VOLT_SMOKE=rest everything else. */
+async function powers(x) {
+  const { brain, progress } = x;
+  const main = x.main, pst = () => x.pet.webContents.executeJavaScript('window.__volt.stats()');
+  const fst = async () => { const w = [...x.fx.wins.values()][0]; return w && !w.webContents.isLoading() ? w.webContents.executeJavaScript('window.__fx.stats()') : { storms: 0 }; };
+  const quiet = async () => { await until(() => !main.script && brain.mode === 'ground', 5000); brain.stopPower(); await until(() => !x.fx.storms.size, 2000); };
+  const sandbox0 = progress.data.prefs.sandbox, form0 = progress.data.form, look0 = JSON.stringify(progress.data.looks);
+  x.setSandbox(true);
+  const bad = [], times = [];
+  for (let i = 0; i < 8; i++) for (const what of ['charge', 'lightning_breath']) {
+    if (progress.data.form !== i) x.setForm(i);
+    await quiet();
+    x.command(what);
+      const synced = await until(async () => { const [p, f] = await Promise.all([pst(), fst()]); return p.storm?.i === i && f.storms === 1; }, 3000);
+    const cue = require('./storm').CUES[i];
+    await until(() => !brain.step.data.storm || brain.stepT > (what === 'charge' ? cue * 0.8 : 0.45 + 0.5), 5000);
+    if (what === 'lightning_breath') { const f = await fst(); times.push(+f.stormP95?.toFixed(1)); await capture([...x.fx.wins.values()][0], 'power-' + i); await capture(x.pet, 'power-body-' + i); }
+    const r = x.pet.getBounds(), onIt = Math.abs(r.x + 80 * main.px - brain.x) <= 1 && Math.abs(r.y + 133 * main.px - (brain.y - brain.lift)) <= 1;
+    if (!synced || !onIt) bad.push([i, what, synced, onIt].join());
+  }
+  check('all eight Charges and Breaths play: body and light together, window on the moving feet', !bad.length, bad.join(' ') || 'draw p95 ms ' + times.join());
+  check('power light draws within a 33 ms tick (p95)', times.every((t) => t < 33), times.join());
+  await quiet(); x.setForm(0); await quiet();
+  { progress.cooldowns = {}; const px = progress.data.xp; x.command('charge'); const a = progress.data.xp; await until(() => !brain.step.data.storm, 5000); check('one Charge gives exactly one reward', progress.data.xp === a && a - px === C.XP.charge[0], `${px} -> ${a}`); }
+  for (const [name, stop] of [['dragging', () => { x.onPress(); return until(() => brain.mode === 'drag', 1500); }], ['pausing', () => x.setPaused(true)], ['hiding', () => main.setHidden(true)]]) {
+    await quiet(); x.command('lightning_breath'); await until(async () => (await fst()).storms === 1, 3000);
+    await stop();
+    const cleared = await until(async () => !x.fx.storms.size && !(await pst()).storm && !(await fst()).storms, 1500);
+    check(`${name} mid-power clears body pose and light`, cleared && brain.lift === 0);
+    if (name === 'dragging') { x.onRelease(); await until(() => brain.mode === 'ground', 4000); }
+    x.setPaused(false); main.setHidden(false);
+  }
+  await quiet(); x.setPaused(true);                                   // no ticks: send one tinted power frame ourselves
+  x.pet.webContents.send('frame', { action: 'charge', frame: 0, flip: false, storm: { i: 0, kind: 'charge', age: 1 }, tint: { to: 3, from: 3, mix: 1 } });
+  await wait(150);
+  { const p = await pst(); check('living colour stays on during a power', !!p.storm && p.tint?.to === 3 && p.opaque > 500); }
+  x.setPaused(false); await quiet();
+  progress.data.prefs.effects = 'off'; x.command('charge'); await wait(400);
+  check('Power effects off: the pose plays, no overlay light', !!(await pst()).storm && !x.fx.storms.size);
+  progress.data.prefs.effects = 'balanced'; await quiet();
+  // natural auras: his own behaviour goes on, the light plays once and leaves
+  const missing = [];
+  for (let i = 0; i < 8; i++) {
+    x.setForm(i); await quiet(); main.aura = null; await until(() => !x.fx.storms.size, 1500);
+    x.startAura(main);
+    if (!await until(async () => (await fst()).storms === 1, 2500)) missing.push(i);
+    await wait(900); await capture([...x.fx.wins.values()][0], 'aura-' + i);
+    if ((await pst()).storm) missing.push('pose' + i);
+  }
+  check('all eight natural auras draw without taking over his body', !missing.length, missing.join());
+  check('an aura plays once and tidies up', await until(() => !main.aura && !x.fx.storms.size, 4000));
+  x.startAura(main); x.setPaused(true); check('pause clears an aura', !main.aura && !x.fx.storms.size); x.setPaused(false);
+  x.startAura(main); await wait(100); x.command('charge'); await wait(200); check('a power replaces an aura', !main.aura && !!brain.step.data.storm);
+  await quiet(); x.setForm(5); await quiet(); main.aura = null; brain.facing = -brain.facing;
+  check('a real event (Nox turning) starts one', await until(() => !!main.aura, 1000));
+  progress.data.prefs.aura = 'off'; await wait(100); check('Natural aura off stops it', !main.aura); progress.data.prefs.aura = 'dynamic';
+  x.setForm(form0); x.setSandbox(sandbox0);
+  check('powers never touched outfits or form', JSON.stringify(progress.data.looks) === look0 && progress.data.form === form0);
 }
 
 async function run(x) {
@@ -55,6 +117,7 @@ async function run(x) {
   try {
     await until(() => x.pet && x.pet.isVisible());
     await wait(800);
+    if (process.env.VOLT_SMOKE === 'powers') { await powers(x); const bad = results.filter((r) => !r).length; console.log(bad ? `${bad} FAILED` : 'ALL PASS'); app.exit(bad ? 1 : 0); return; }
     const st = await x.pet.webContents.executeJavaScript('window.__volt.stats()');
     check('renderer runs VoltEngine in a sandbox', st.engine === 'object' && st.actions === 72 && st.opaque > 500, JSON.stringify({ engine: st.engine, opaque: st.opaque }));
     check('nearest-neighbour canvas at the chosen size', !st.smoothing && st.canvas[0] === C.FRAME * x.state().zoom, `canvas ${st.canvas}`);
@@ -317,6 +380,7 @@ async function run(x) {
       x.setSeasonal(false);
       check('unticking Seasonal effects stops snow at once, even while paused', x.fx.snow === false);
       x.setPaused(false); x.setSeasonal(true);
+      if (process.env.VOLT_SMOKE !== 'rest') await powers(x);
       // The Living Legend: both menus, sandboxed window, look import, no writes to the pet's save, stunts cancel cleanly
       {
         check('Living Legend and Desktop stunts are in the pet and tray menus', ['The Living Legend…', 'Desktop stunts'].every((n) => labels(x.petMenu()).includes(n) && labels(x.trayMenu()).includes(n)));

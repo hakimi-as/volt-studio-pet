@@ -6,6 +6,8 @@ const { execFile } = require('child_process');
 const C = require('./config');
 const { Progress, parseLookText, signatureLook, xpForLevel, today, TRICKS, TRICK_NAMES, TREASURES, diaryText } = require('./progress');
 const { Fx } = require('./fx');
+const Storm = require('./storm');
+const { createDirector } = require('./aura-director');
 const { loadAssets, AssetError } = require('./assets');
 const { Companion } = require('./companion');
 const { Toys } = require('./toys');
@@ -91,6 +93,9 @@ const ctx = {
   sfxMain: (name) => { if (prefs().sound && mainC?.win) mainC.win.webContents.send('sfx', name); },
   peek: { can: (c) => !!lw?.canPeek(c), start: (c) => !!lw?.startPeek(c) },     // Lanternwatch edge peeks (weighted behaviour)
   raisePets: () => companions().forEach((c) => { if (c.win && !c.hidden) c.win.moveTop(); }),
+  stormReady: (c) => prefs().effects === 'off' || fx.ready(c.displayFor(c.brain.x, c.brain.y).id),
+  storm: (c) => syncStorm(c),
+  aura: (c, event) => auraEvent(c, event),
   gameOver: (caught, total) => {
     progress.data.mood = mainC.brain.mood;
     mainC.brain.cheer(C.MOOD.game);
@@ -166,6 +171,38 @@ function tick() {
   for (const c of companions()) c.tick(dt, world);
   toys.tick(dt);
 }
+
+// -------------------------------------------------------------------- Stormbound: the light of a running power
+const QUALITY = { low: 0.35, balanced: 0.7, ultra: 1 }, FLASH = { off: 0, reduced: 0.45, full: 1 };
+function syncStorm(c) {
+  let p = prefs().effects === 'off' ? null : c.power();
+  if (p) c.aura = null;                            // anything bigger discards a running reaction; it never comes back later
+  else if (c.aura) {
+    if (!auraOk(c) || c.aura.i !== c.formIndex) c.aura = null;
+    else {
+      if (!fx.ready(c.displayFor(c.brain.x, c.brain.y).id) && Date.now() - c.aura.asked < 1500) c.aura.from = performance.now();   // overlay still opening
+      const age = Storm.AURA_FROM[c.aura.i] + (performance.now() - c.aura.from) / 1000;
+      if (age < Storm.AURA_END) p = { i: c.aura.i, kind: 'aura', age, anim: Engine.animations.findIndex((a) => a.name === c.brain.anim), frame: c.brain.frame }; else c.aura = null;
+    }
+  }
+  if (!p) return fx?.setStorm(c.role, null);
+  const under = p.kind === 'aura';
+  const d = c.displayFor(c.brain.x, c.brain.y), wa = d.workArea, at = c.corner(), dir = c.brain.facing;
+  const x = at.x + C.ANCHOR[0] * c.px, y = at.y + C.ANCHOR[1] * c.px, l = c.look();
+  fx.setStorm(c.role, { displayId: d.id, under, raised: c.stormStep === fx.storms.get(c.role)?.step && fx.storms.get(c.role)?.raised, step: c.stormStep,
+    light: { ...p, x: x - wa.x, y: y - wa.y, px: c.px, dir, room: Math.max(0, (dir > 0 ? wa.x + wa.width - x : x - wa.x) - 14),
+      look: { form: l.form, gear: l.gear, dye: l.dye }, quality: Math.min(1, QUALITY[prefs().effects] * (under ? { subtle: 0.5, dynamic: 1, cinematic: 1.4 }[prefs().aura] ?? 1 : 1)), flash: FLASH[prefs().flash] } });
+}
+/** Natural auras: AuraDirector decides, once per real event. Long rare scenes aren't built, so rareAvailable stays false. */
+const directors = { main: createDirector(), buddy: createDirector() }, RATE = { rare: 0.5, normal: 1, frequent: 2 };
+const auraOk = (c) => prefs().aura !== 'off' && prefs().effects !== 'off' && !c.hidden && !c.script && !c.dragging && !c.brain.sleeping && !paused && !fullscreenHidden
+  && !prefs().reducedMotion && !focusUntil && !away && !toys?.game && !toys?.ball && !lw?.battle && !lw?.theatre && !fx?.celebrating;
+function auraEvent(c, event) {
+  const hit = directors[c.role].signal({ form: c.formIndex, event, now: performance.now() * RATE[prefs().auraRate], occupied: !!c.aura || !!c.power() || !auraOk(c) });
+  if (hit) startAura(c);
+}
+function startAura(c) { c.aura = { i: c.formIndex, from: performance.now(), asked: Date.now() }; }
+function stopPowers() { companions().forEach((c) => c.stopPower()); }
 
 // -------------------------------------------------------------------- care, XP, evolution
 const CARE_STATS = { pet: 'pets', feed: 'feeds', fetch: 'fetches' };
@@ -400,7 +437,7 @@ function applyDailyOutfit(force = false) {
 // -------------------------------------------------------------------- settings
 function setPaused(on) {
   paused = on;
-  if (on) lw?.cancelAll('pause');
+  if (on) { lw?.cancelAll('pause'); stopPowers(); }
   companions().forEach((c) => { c.brain.paused = on; });
   lastTick = process.hrtime.bigint();
   refreshMenus();
@@ -438,9 +475,10 @@ function keepOnTop() {
   if (fg === lastForeground && !lost) return;
   lastForeground = fg;
   for (const c of pets) { c.win.setAlwaysOnTop(true, 'screen-saver'); c.win.moveTop(); }
+  fx?.raiseStorms();
 }
 function setOnTop(on) { setPref('alwaysOnTop', on); companions().forEach((c) => c.win?.setAlwaysOnTop(on, 'screen-saver')); }
-function setReduced(on) { setPref('reducedMotion', on); companions().forEach((c) => { c.brain.reducedMotion = on; }); }
+function setReduced(on) { setPref('reducedMotion', on); if (on) stopPowers(); companions().forEach((c) => { c.brain.reducedMotion = on; }); }
 function setSandbox(on) {
   setPref('sandbox', on);
   if (!progress.unlocked(progress.data.form)) setForm(0);
@@ -558,6 +596,12 @@ function settingsItems() {
     check('Click-through', clickThrough, setClickThrough),
     { label: 'Fun', submenu: [
       check('Walk on windows', prefs().windowWalking, (v) => { setPref('windowWalking', v); if (!v) companions().forEach((c) => c.brain.surfaceId !== null && c.brain.loseFooting()); }),
+      { label: 'Auras and powers', submenu: [
+        { label: 'Natural aura', submenu: choice('aura', { off: 'Off', subtle: 'Subtle', dynamic: 'Dynamic', cinematic: 'Cinematic' }) },
+        { label: 'How often', submenu: choice('auraRate', { rare: 'Rare', normal: 'Normal', frequent: 'Frequent' }) },
+        { label: 'Wardrobe aura', submenu: choice('cosmetic', { off: 'Off', dynamic: 'Only for a moment (petting, landing)', loop: 'Always (original)' }) },
+        { label: 'Effects', submenu: choice('effects', { off: 'Off (pose only)', low: 'Low', balanced: 'Balanced', ultra: 'Ultra' }) },
+        { label: 'Flashes', submenu: choice('flash', { off: 'Off', reduced: 'Reduced', full: 'Full' }) }] },
       check('Sound effects', prefs().sound, (v) => setPref('sound', v)),
       check('Daily outfit', prefs().dailyOutfit, (v) => { setPref('dailyOutfit', v); if (v) applyDailyOutfit(true); }),
       check('Celebrate finished downloads', prefs().downloads, setDownloads),
@@ -572,6 +616,7 @@ function settingsItems() {
   ];
 }
 
+const choice = (key, names) => Object.entries(names).map(([v, label]) => ({ label, type: 'radio', checked: prefs()[key] === v, click: () => setPref(key, v) }));
 function friendMenu() {
   return [
     check('Bring a friend', !!buddyC, setBuddy),
@@ -672,6 +717,8 @@ function petMenu(c = mainC) {
       { label: 'Fireworks', click: () => celebrateBig(15) },
       { label: 'New Year countdown', click: previewCountdown },
       { label: 'Evolution glow', click: () => evolve(c, true) },
+      { label: 'Aura preview', click: () => startAura(c) },
+      { label: 'Power preview (charge + breath, no XP)', click: () => c.brain.previewPower() },
       { label: 'Make a wish', click: () => { wish = null; nextWishAt = 0; tickWish(); } },
     ] },
     ] },
@@ -952,11 +999,11 @@ app.whenReady().then(() => {
   const h = new Date().getHours();
   if (!SMOKE && h >= 5 && h < 11) b.perform(['wake_up', 'stretch', 'yawn']);     // good morning
 
-  screen.on('display-metrics-changed', () => { lw.onDisplayChange(); companions().forEach((c) => c.applyScale(c.displayFor(c.brain.x, c.brain.y), true)); });
+  screen.on('display-metrics-changed', () => { stopPowers(); lw.onDisplayChange(); companions().forEach((c) => c.applyScale(c.displayFor(c.brain.x, c.brain.y), true)); });
   screen.on('display-added', () => lw.onDisplayChange());
-  screen.on('display-removed', () => { lw.onDisplayChange(); showPet(); });
-  powerMonitor.on('suspend', () => lw.cancelAll('suspend'));
-  powerMonitor.on('lock-screen', () => { lw.cancelAll('lock'); away = true; companions().forEach((c) => c.brain.awayNap()); });
+  screen.on('display-removed', () => { stopPowers(); lw.onDisplayChange(); showPet(); });
+  powerMonitor.on('suspend', () => { lw.cancelAll('suspend'); stopPowers(); });
+  powerMonitor.on('lock-screen', () => { lw.cancelAll('lock'); stopPowers(); away = true; companions().forEach((c) => c.brain.awayNap()); });
   powerMonitor.on('unlock-screen', () => { away = false; companions().forEach((c) => c.brain.welcomeBack()); });
   powerMonitor.on('on-ac', () => mainC.brain.perform(['charge', 'sparkle']));
   powerMonitor.on('on-battery', () => mainC.brain.perform(['look_up', 'confused']));
@@ -972,7 +1019,7 @@ app.whenReady().then(() => {
     world: () => world, senseWorld, progress, A, Engine,
     boundsFor: (d) => mainC.screenBounds(d), displayFor: (x, y) => mainC.displayFor(x, y),
     setClickThrough, setPaused, setZoom, resetPosition, setLook, setForm, setSandbox, setBuddy, openWardrobe,
-    onPress: () => mainC.onPress(), onRelease: () => mainC.onRelease(world), command: (w) => command(mainC, w),
+    onPress: () => mainC.onPress(), onRelease: () => mainC.onRelease(world), command: (w) => command(mainC, w), startAura, auraEvent,
     petMenu: () => petMenu(mainC), trayMenu, quit, exportImage, applyDailyOutfit,
     state: () => ({ paused, clickThrough, zoom, px: mainC.px, fullscreenHidden }),
   });

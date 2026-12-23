@@ -6,6 +6,7 @@ const C = require('./config');
 const { Brain } = require('./brain');
 const { segmentFor, surfaceBelow, neighbours } = require('./world');
 const Peek = require('./lanternwatch/peek');
+const Storm = require('./storm');
 
 const SFX = { pet: 'chirp', jump: 'boing', hop: 'boing', bounce: 'thump', land: 'thump', eat: 'munch', drink: 'munch',
   lightning_breath: 'zap', fire_puff: 'zap', sneeze: 'sneeze', celebrate: 'fanfare', roar: 'roar', startled: 'squeak', laugh: 'chirp' };
@@ -27,6 +28,10 @@ class Companion {
     this.brain.onEvent = (name) => ctx.event?.(this, name);
     this.brain.canPeek = () => !!ctx.peek?.can(this);
     this.brain.onPeek = () => !!ctx.peek?.start(this);
+    this.brain.stormReady = () => ctx.stormReady(this);
+    this.stormStep = null;
+    this.aura = null; this.seen = {};     // running natural aura; last step and facing, to spot event edges
+    this.cosmeticUntil = 0;
   }
 
   get formIndex() { const d = this.ctx.progress.data; return this.role === 'main' ? d.form : d.buddy.form; }
@@ -35,10 +40,16 @@ class Companion {
   /** The look to draw. Nox's wisps come out after dark if his aura slot is empty. */
   look() {
     const l = this.ctx.progress.look(this.formIndex);
+    if (!this.showCosmetic()) return { ...l, gear: [...l.gear.slice(0, 5), 0] };
     const h = new Date().getHours();
     if (this.formName === 'Nox' && (h >= 21 || h < 6) && !l.gear[5]) return { ...l, gear: [...l.gear.slice(0, 5), 4] };
     return l;
   }
+
+  showCosmetic() { const m = this.ctx.prefs().cosmetic; return m === 'loop' || (m === 'dynamic' && Date.now() < this.cosmeticUntil); }
+  /** Cosmetic auras set to Dynamic: a few seconds after a moment worth it. */
+  flashCosmetic() { if (this.ctx.prefs().cosmetic === 'dynamic') { this.cosmeticUntil = Date.now() + 4000; this.checkCosmetic(); } }
+  checkCosmetic() { const on = this.showCosmetic(); if (on !== this.cosmeticOn) { this.cosmeticOn = on; this.pushLook(); } }
 
   displayFor(x, y) { return screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) - 1 }); }
 
@@ -109,10 +120,18 @@ class Companion {
     return rgba;
   }
 
+  corner() { return { x: Math.round(this.brain.x - C.ANCHOR[0] * this.px), y: Math.round(this.brain.y - this.brain.lift - C.ANCHOR[1] * this.px) }; }
+
+  /** The running power as { i, kind, age }, or null. */
+  power() {
+    const b = this.brain, s = b.step.data.storm;
+    return s && b.mode === 'ground' && !b.paused && !this.script && !this.hidden ? { ...s, age: b.stepT } : null;
+  }
+
   place() {
     if (!this.win) return;
     const side = Math.ceil(C.FRAME * this.px);
-    const r = this.script?.win || { x: Math.round(this.brain.x - C.ANCHOR[0] * this.px), y: Math.round(this.brain.y - C.ANCHOR[1] * this.px), width: side, height: side };
+    const r = this.script?.win || { ...this.corner(), width: side, height: side };
     const key = `${r.x},${r.y},${side}`;
     if (key === this.lastPlaced) return;
     this.lastPlaced = key;
@@ -122,11 +141,11 @@ class Companion {
   sendFrame(force = false) {
     if (!this.win) return;
     const b = this.brain, th = this.thought && Date.now() < this.thought.until ? this.thought.icon : null;
-    const pose = this.script?.pose || null, tint = this.tint;
-    const key = `${b.anim}|${b.frame}|${b.facing}|${th}|${pose ? [pose.ax, pose.ay, pose.rot, pose.fx, pose.fy, pose.hidden].map((v) => (typeof v === 'number' ? v.toFixed(2) : v)).join(',') : ''}|${tint ? tint.to + '>' + tint.from + '@' + tint.mix : ''}`;
+    const pose = this.script?.pose || null, tint = this.tint, storm = this.power();
+    const key = `${b.anim}|${b.frame}|${b.facing}|${th}|${pose ? [pose.ax, pose.ay, pose.rot, pose.fx, pose.fy, pose.hidden].map((v) => (typeof v === 'number' ? v.toFixed(2) : v)).join(',') : ''}|${tint ? tint.to + '>' + tint.from + '@' + tint.mix : ''}|${storm ? storm.kind + storm.age : ''}`;
     if (!force && key === this.lastSent) return;
     this.lastSent = key;
-    this.win.webContents.send('frame', { action: b.anim, frame: b.frame, flip: b.flipped, thought: b.sleeping ? null : th, headY: this.margins.top, pose, tint });
+    this.win.webContents.send('frame', { action: b.anim, frame: b.frame, flip: b.flipped, thought: b.sleeping ? null : th, headY: this.margins.top, pose, tint, storm });
   }
 
   /** Show a thought bubble for a few seconds. */
@@ -161,9 +180,12 @@ class Companion {
   setHidden(on) {
     this.hidden = on;
     if (on && this.script) this.endScript('hide');
+    if (on) this.stopPower();
     if (!this.win) return;
     if (on) this.win.hide(); else { this.win.showInactive(); this.lastPlaced = ''; this.place(); }
   }
+
+  stopPower() { this.aura = null; if (this.brain.stopPower()) { this.place(); this.sendFrame(true); } this.ctx.storm(this); }
 
   // ------------------------------------------------------------------ input
   onPress() {
@@ -176,6 +198,7 @@ class Companion {
     if (this.script) this.endScript('drag');
     this.dragging = true;
     clearTimeout(this.clickTimer); this.clickTimer = null;
+    this.brain.y -= this.brain.lift;                       // caught mid-leap: no jump under the cursor
     this.press.gx = this.brain.x - this.press.x; this.press.gy = this.brain.y - this.press.y;
     this.samples = [[Date.now(), cur.x, cur.y]];
     this.brain.surfaceId = null; this.perchRect = null;
@@ -226,7 +249,7 @@ class Companion {
   // ------------------------------------------------------------------ loop
   tick(dt, world) {
     if (!this.win) return;
-    if (this.script && !this.dragging) { this.runScript(dt); this.place(); this.sendFrame(); return; }
+    if (this.script && !this.dragging) { this.runScript(dt); this.place(); this.sendFrame(); this.ctx.storm(this); return; }
     const br = this.brain, cur = world.cursor;
     br.cursor = cur;
     br.surfaces = this.ctx.prefs().windowWalking && !br.reducedMotion ? world.surfaces : [];
@@ -261,10 +284,29 @@ class Companion {
     if (br.started !== this.lastLogLen) {
       const name = br.anim;
       this.lastLogLen = br.started;
-      if (SFX[name]) this.ctx.sfx(this, SFX[name]);
+      if (C.AURA_EDGES[name]) this.ctx.aura(this, C.AURA_EDGES[name]);
+      if (name === 'pet' || name === 'land') this.flashCosmetic();
+      if (SFX[name] && !br.step.data.storm) this.ctx.sfx(this, SFX[name]);
     }
+    if (br.step !== this.seen.step && br.step.tag === 'rest') this.ctx.aura(this, 'pause');
+    if (this.seen.facing && br.facing !== this.seen.facing && !this.dragging) this.ctx.aura(this, 'turn');
+    this.seen = { step: br.step, facing: br.facing };
+    this.checkCosmetic();
+    this.tickPower();
     this.place();
     this.sendFrame();
+    this.ctx.storm(this);
+  }
+
+  tickPower() {
+    const br = this.brain, p = this.power();
+    if (!p) { this.stormStep = null; return; }
+    if (this.stormStep !== br.step) {                              // a power begins: face the open side of the screen
+      this.stormStep = br.step; this.zapped = false;
+      const wa = this.displayFor(br.x, br.y).workArea, ahead = br.facing > 0 ? wa.x + wa.width - br.x : br.x - wa.x;
+      if (ahead < wa.width / 2 && ahead < 230 * this.px) br.facing = -br.facing;
+    }
+    if (!this.zapped && p.kind !== 'charge' && Storm.state(p.i, p.kind, p.age).d >= 0) { this.zapped = true; this.ctx.sfx(this, 'zap'); }
   }
 }
 

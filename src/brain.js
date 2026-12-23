@@ -14,6 +14,7 @@
                a drag still wins, and endScript() hands him back to a normal rest */
 
 const C = require('./config');
+const Storm = require('./storm');
 
 function mulberry32(seed) {
   return () => {
@@ -33,6 +34,7 @@ class Brain {
     this.clips = clips;                 // name -> {fps, loop}
     this.rand = rand;
     this.x = 0; this.y = 0; this.facing = 1; this.px = 2;
+    this.lift = 0;                      // DIP his feet are off the ground during a power (y stays on the surface)
     this.speed = 1; this.reducedMotion = false; this.focus = false; this.paused = false;
     this.form = 'Volt'; this.hour = () => new Date().getHours();
     this.mode = 'ground'; this.sleeping = false;
@@ -132,13 +134,32 @@ class Brain {
         [step('chase_spark', { dur: 3, motion: 'travel' }), step('skid')]]),
       read: () => [step('read', { dur: 8 })],
       music: () => [step('music', { dur: 6 })],
-      charge: () => [step('charge', { dur: 3 }), step('sparkle')],
-      lightning_breath: () => [step('lightning_breath')],
+      charge: () => (this.reducedMotion ? [step('charge', { dur: 3 }), step('sparkle')] : [this._storm('charge')]),
+      lightning_breath: () => [this.reducedMotion ? step('lightning_breath') : this._storm('breath')],
     };
     if (!plans[what]) return false;
     this.cheer(C.MOOD.care);
     this._interrupt([...this._prefixToGround(), ...plans[what]()]);
     this.needRest = true;
+    return true;
+  }
+
+  /** A Stormbound power as one ordinary step, so everything that interrupts a step cancels it. */
+  _storm(kind) {
+    const i = Math.max(0, Storm.FORMS.indexOf(this.form));
+    return step(kind === 'charge' ? 'charge' : 'lightning_breath', { dur: Storm.duration(i, kind), motion: 'storm', data: { storm: { i, kind }, held: 0 } });
+  }
+  /** Developer preview: charge and breath chained, no care or XP. */
+  previewPower(kind = 'full') {
+    if (this.reducedMotion || ['drag', 'fall', 'climb', 'script'].includes(this.mode)) return false;
+    this._interrupt([...this._prefixToGround(), this._storm(kind)]);
+    this.needRest = true;
+    return true;
+  }
+  /** End a running power now (pause, hide, lock...). */
+  stopPower() {
+    if (!this.step.data.storm) return false;
+    this._interrupt([step('idle', { dur: 1, tag: 'rest' })]);
     return true;
   }
 
@@ -292,7 +313,7 @@ class Brain {
   }
 
   _start(s) {
-    this.step = s; this.stepT = 0; this.forced = false; this.accel = 0;
+    this.step = s; this.stepT = 0; this.forced = false; this.accel = 0; this.lift = 0;
     if (s.fn) s.fn(this);
     if (s.anim !== null) this._setAnim(s.anim);
   }
@@ -597,6 +618,13 @@ class Brain {
     this.x += (dx / dist) * v; this.y += (dy / dist) * v;
   }
 
+  _m_storm(dt) {
+    const d = this.step.data;
+    if (d.held < 1.5 && this.stormReady && !this.stormReady()) { d.held += dt; this.stepT = 0; }   // the overlay is still opening
+    d.x0 ??= this.x;
+    const o = Storm.offset(d.storm.i, d.storm.kind, this.stepT);
+    this.x = d.x0 + this.facing * o.forward * this.px; this.lift = o.up * this.px;               // _clamp keeps him on his surface
+  }
   _m_fly(dt, b) {
     const target = b.floor - this.step.data.alt * this.px;
     if (this.y > target) this.y = Math.max(target, this.y - C.FLY_RISE * this.px * dt);

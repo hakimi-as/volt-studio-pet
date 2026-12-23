@@ -6,9 +6,9 @@ const { BrowserWindow, screen } = require('electron');
 const path = require('path');
 
 class Fx {
-  constructor(ctx) { this.ctx = ctx; this.wins = new Map(); this.snow = false; this.fireworksUntil = 0; this.countdownTo = 0; this.hidden = false; this.lantern = null; }
+  constructor(ctx) { this.ctx = ctx; this.wins = new Map(); this.snow = false; this.fireworksUntil = 0; this.countdownTo = 0; this.hidden = false; this.lantern = null; this.storms = new Map(); }
 
-  get active() { return !!this.stunt || this.snow || !!this.lantern || Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
+  get active() { return !!this.stunt || this.storms.size > 0 || this.snow || !!this.lantern || Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
   /** Busy with something that outranks Lanternwatch's ambient events (fireworks, countdown). */
   get celebrating() { return Date.now() < this.fireworksUntil || Date.now() < this.countdownTo + 1000; }
 
@@ -23,6 +23,23 @@ class Fx {
     const w = this.lantern && this.wins.get(this.lantern.displayId);
     if (w && !w.isDestroyed() && !w.webContents.isLoading()) w.webContents.send('lantern', { snap, parallax });
   }
+
+  /** A power's light for one dragon: { displayId, light } or null. Its window sits above the pets while it plays (the light cuts the body out). */
+  setStorm(role, s) {
+    const old = this.storms.get(role);
+    if (!s && !old) return false;
+    if (s) this.storms.set(role, s); else this.storms.delete(role);
+    if (!s || !this.wins.has(s.displayId)) this.sync();
+    for (const id of new Set([old?.displayId, s?.displayId])) {
+      const w = this.wins.get(id);
+      if (w && !w.isDestroyed() && !w.webContents.isLoading()) w.webContents.send('storm', [...this.storms.values()].filter((v) => v.displayId === id).map((v) => v.light));
+    }
+    if (s && !s.under && !s.raised && this.ready(s.displayId)) { s.raised = true; this.wins.get(s.displayId).moveTop(); }
+    if (!s && !this.storms.size) this.ctx.raisePets?.();
+    return true;
+  }
+  ready(id) { const w = this.wins.get(id); return !!w && !w.isDestroyed() && !w.webContents.isLoading() && w.isVisible(); }
+  raiseStorms() { for (const s of this.storms.values()) if (!s.under && this.ready(s.displayId)) this.wins.get(s.displayId).moveTop(); }
 
   setSnow(on) { this.snow = on; this.sync(); }
   fireworks(seconds) { this.fireworksUntil = Math.max(this.fireworksUntil, Date.now() + seconds * 1000); this.sync(); }

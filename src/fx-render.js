@@ -1,7 +1,8 @@
 'use strict';
 // Snow that settles on window tops and the taskbar, fireworks, and a New Year countdown. CSS pixels = DIP.
 // Lanternwatch: the pocket realm or a battle strip, drawn at a whole number of device px per scene px.
-/* global LanternRender, VoltEngine, Watch, battleRenderer, LanternSheet */
+// Stormbound: the light of a power, drawn from the same clock and pose as the body in the pet window.
+/* global LanternRender, VoltEngine, Watch, battleRenderer, LanternSheet, Storm */
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const COLORS = ['#ffe431', '#27f4dd', '#ff90af', '#a99aff', '#ffff94', '#f2ffff'];
 let scene = { snow: false, fireworksUntil: 0, countdownTo: 0, surfaces: [] };
@@ -138,17 +139,32 @@ function drawCountdown() {
 }
 
 let frameAt = 0;
+let storms = [], stormMs = [];
+window.fx.onStorm((l) => {
+  storms = Array.isArray(l) ? l.slice(0, 2).filter((v) => Storm.cleanLight(v) || Storm.cleanAura(v)) : [];
+  if (!storms.length) Storm.forget();
+  frameAt = 0;                                                       // draw on the very next frame, together with the body
+});
+function drawStorms() {
+  for (const v of storms) {
+    const t0 = performance.now();
+    ctx.save();
+    try { (v.kind === 'aura' ? Storm.drawAura : Storm.draw)(ctx, VoltEngine, v); } catch (e) { console.error('storm draw', e); }
+    ctx.restore();
+    stormMs.push(performance.now() - t0); if (stormMs.length > 600) stormMs.shift();
+  }
+}
 function loop(now) {
   requestAnimationFrame(loop);
   const L = lanternLayer();
-  const busy = stuntFx || rockets.length || sparks.length || scene.countdownTo > Date.now() || L?.view === 'strip';
+  const busy = stuntFx || storms.length || rockets.length || sparks.length || scene.countdownTo > Date.now() || L?.view === 'strip';
   if (now - frameAt < (busy ? 33 : scene.snow ? 50 : 80)) return;   // snow alone 20 fps, pocket realm alone ~12 fps: low GPU cost
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now; frameAt = now;
   stepSnow(dt); stepFireworks(dt, now);
   ctx.clearRect(0, 0, W, H);
-  drawLantern(); drawSnow(); drawFireworks(); drawCountdown(); drawStunt(ctx);
+  drawLantern(); drawSnow(); drawFireworks(); drawCountdown(); drawStunt(ctx); drawStorms();
 }
 requestAnimationFrame(loop);
 window.fx.onScene((s) => { scene = s; });
-window.__fx = { stats: () => ({ lantern: lanternLayer()?.view || null, lanternTime: LW.snap?.time ?? null, flakes: flakes.length, piles: [...piles.values()], floorPile, rockets: rockets.length, sparks: sparks.length }) };
+window.__fx = { stats: () => ({ storms: storms.length, stormP95: [...stormMs].sort((a, b) => a - b)[Math.floor(stormMs.length * 0.95)] ?? null, lantern: lanternLayer()?.view || null, lanternTime: LW.snap?.time ?? null, flakes: flakes.length, piles: [...piles.values()], floorPile, rockets: rockets.length, sparks: sparks.length }) };

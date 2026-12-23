@@ -115,7 +115,7 @@ function defaults(wardrobe) {
     looks: wardrobe.forms.map((_, i) => signatureLook(wardrobe, i)),
     prefs: { zoom: C.DEFAULT_ZOOM, speed: 1, reducedMotion: false, alwaysOnTop: true, sandbox: false,
              breakReminders: false, sound: false, dailyOutfit: false, downloads: false, hideFullscreen: true,
-             windowWalking: true, seasonal: true, dance: true, hotkeys: true },
+             windowWalking: true, seasonal: true, dance: true, hotkeys: true, ...Object.fromEntries(Object.entries(C.CHOICES).map(([k, v]) => [k, v[0]])) },
     pos: null,
     formXp: wardrobe.forms.map(() => 0),
     keepsakes: [],              // form names whose keepsake has been earned
@@ -334,6 +334,7 @@ class Progress {
     const p = raw.prefs || {};
     if (C.ZOOMS.includes(p.zoom)) d.prefs.zoom = p.zoom;
     if (C.SPEEDS.includes(p.speed)) d.prefs.speed = p.speed;
+    for (const [k, all] of Object.entries(C.CHOICES)) if (all.includes(p[k])) d.prefs[k] = p[k];
     for (const k of Object.keys(d.prefs)) if (typeof d.prefs[k] === 'boolean' && typeof p[k] === 'boolean') d.prefs[k] = p[k];
     if (Array.isArray(raw.formXp)) raw.formXp.forEach((v, i) => { if (i < d.formXp.length && Number.isFinite(v) && v >= 0) d.formXp[i] = Math.floor(v); });
     if (Array.isArray(raw.keepsakes)) d.keepsakes = raw.keepsakes.filter((k, i, a) => KEEPSAKES[k] && a.indexOf(k) === i);
