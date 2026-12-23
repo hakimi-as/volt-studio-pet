@@ -402,10 +402,10 @@ async function run(x) {
 
     // ---- wishes
     x.setWishSoon(); x.tickWish();
-    const w0 = x.wish;
+    const w0 = x.wish, wishes0 = progress.data.stats.wishes;
     check('he makes a wish', !!w0);
     if (w0) x.grantWish(w0.kind);
-    check('granting it counts', !x.wish && progress.data.stats.wishes === 1);
+    check('granting it counts', !x.wish && progress.data.stats.wishes === wishes0 + 1, `${wishes0} -> ${progress.data.stats.wishes}`);
 
     // ---- treasure, whistle, music level, file snack
     for (let i = 0; i < 60 && !Object.keys(progress.data.treasures).length; i++) brain.emit('treasure');
