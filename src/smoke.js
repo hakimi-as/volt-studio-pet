@@ -143,13 +143,79 @@ async function stunts(x) {
   await home();
 }
 
+/** Thunderball and Storm Harvest in their real window, played with real mouse and key events. VOLT_SMOKE=arcade runs only this. */
+async function arcade(x) {
+  const { main } = x, d = x.progress.data, A = x.arcade, labels = (m) => m.items.map((i) => i.label);
+  const js = (s) => A.win.webContents.executeJavaScript(s), text = (id) => js(`document.getElementById('${id}').textContent`), screenIs = (n) => until(() => js(`document.body.dataset.screen === '${n}'`), 4000);
+  const key = async (keyCode) => { for (const type of keyCode === 'Enter' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) A.win.webContents.sendInputEvent({ type, keyCode }); await wait(40); };
+  const at = (X, Y) => js(`(() => { const r = document.getElementById('view').getBoundingClientRect(); return { x: Math.round(r.left + ${X} * r.width / 1280), y: Math.round(r.top + ${Y} * r.height / 720) }; })()`);
+  const mouse = async (type, X, Y, button = 'left') => { A.win.webContents.sendInputEvent({ type, ...(await at(X, Y)), button, clickCount: 1 }); await wait(30); };
+  const press = (id) => js(`document.getElementById('${id}').click()`), ready = () => until(() => js('__arena.sim && __arena.count <= 0 && !__arena.paused'), 5000);
+  const stats = () => [d.stats.games, d.stats.fetches, d.stats.sparks, d.stats.wishes].join();
+  const play = async (n) => { x.petMenu().items.find((i) => i.label === 'Games').submenu.items[n].click(); await until(() => A.win && !A.win.webContents.isLoading(), 6000); A.win.focus(); await screenIs('intro'); };
+
+  await play(0);
+  check('Games opens the arena with instructions first; nothing has started', await text('introTitle') === 'Thunderball' && !A.playing && main.win.isVisible());
+  await capture(A.win, 'arcade-intro');
+  const before = stats(); x.setWish('ball');
+  await key('Enter');                                                       // Start has the focus
+  check('Start moves Volt into the arena and offers Stop in his menu', await until(() => A.playing && !main.win.isVisible(), 3000) && labels(x.petMenu()).includes('Stop Thunderball'));
+  await ready();
+  await mouse('mouseDown', 145, 556); await mouse('mouseMove', 420, 200); await capture(A.win, 'thunderball-aim');
+  await js("dispatchEvent(new MouseEvent('contextmenu', { cancelable: true }))"); await mouse('mouseUp', 420, 200);
+  check('right-click cancels an aim without using a throw', await js("__arena.sim.phase === 'aim' && __arena.sim.n === 0"));
+  await mouse('mouseDown', 145, 556); await mouse('mouseMove', 365, 240); await mouse('mouseUp', 365, 240);
+  check('drag and release throws', await js("__arena.sim.phase !== 'aim'"));
+  await wait(450); await capture(A.win, 'thunderball-fly');
+  await key('Escape'); const t0 = await js('__arena.sim.t'); await wait(400);
+  check('Escape freezes the round', await js('__arena.paused') && await js('__arena.sim.t') === t0); await capture(A.win, 'arcade-paused');
+  await key('Escape'); const c = await js('__arena.count'); await ready();
+  check('resuming counts down first', c > 1, String(c));
+  A.win.emit('blur'); await until(() => js('__arena.paused'), 2000);
+  check('losing focus pauses', await js('__arena.paused')); await press('resume');
+  const size = A.win.getContentSize(), n0 = await js('__arena.sim.n'); A.win.setContentSize(660, 372); await wait(300);
+  const small = await js("(() => { const h = (id) => document.getElementById(id).getBoundingClientRect(); return { help: h('helpButton').height, stop: h('stop').height, right: h('stop').right, w: innerWidth, n: __arena.sim.n, phase: __arena.sim.phase }; })()");
+  await capture(A.win, 'arcade-small');
+  check('a small window keeps the round, with a Help button and full-size controls', small.help >= 36 && small.stop >= 36 && small.right <= small.w && small.n >= n0, JSON.stringify(small));
+  A.win.setContentSize(...size); await wait(200);
+  await ready();
+  const gaps = await js("new Promise((ok) => { const v = []; let p = performance.now(); const f = (n) => { v.push(n - p); p = n; v.length < 90 ? requestAnimationFrame(f) : ok(v.slice(5).sort((a, b) => a - b)[80]); }; requestAnimationFrame(f); })");
+  const cost = await js('__arena.cost()');
+  await until(() => js("__arena.sim.phase === 'aim'"), 9000); await js('__arena.sim.n = 4; __arena.sim.hoops = 1; __arena.sim.catches = 2; __arena.sim.score = 140; void 0');
+  const wished = d.stats.wishes; await key('Space');
+  check('Space throws', await js("__arena.sim.phase !== 'aim'"));
+  await screenIs('done'); await wait(100); await capture(A.win, 'arcade-done');
+  const won = Number((await text('points')).split(' ')[0]), dF = d.stats.fetches - Number(before.split(',')[1]);
+  check('a completed round is one game, its catches, the wish and a best score; Volt is back', d.stats.games === Number(before.split(',')[0]) + 1 && dF >= 2 && dF <= 3 && d.stats.wishes === wished + 1 && d.best.thunderball === won && won >= 140 && !A.playing && main.win.isVisible(), JSON.stringify([before, stats(), won, d.best]));
+  const once = stats(), again = await js('window.arcade.end({ score: 40, catches: 1, hoops: 0, stars: 0 })');
+  check('a result cannot be claimed twice', again === null && stats() === once);
+  await press('again'); await ready(); await press('stop');
+  check('Stop ends at once, brings Volt back and awards nothing', await until(() => !A.playing && main.win.isVisible(), 2000) && stats() === once && await screenIs('menu')); await wait(200); await capture(A.win, 'arcade-menu');
+
+  await play(1); await key('Enter'); await ready();
+  let caught = 0; for (let i = 0; i < 60 && caught < 3; i++) { if (await js('Boolean(__arena.sim.targets.length)')) { await key('Right'); await key('Space'); } await wait(70); caught = await js('__arena.sim.caught'); }
+  check('Storm Harvest plays from the keyboard alone', caught >= 3, String(caught));
+  const p = await until(() => js("(() => { const s = __arena.sim, o = s.targets.find((q) => q.kind === 'spark' && q.age < 0.6); return o ? Rules.at(o) : null; })()"), 4000), was = await js('__arena.sim.caught');
+  if (p) { const [X, Y] = await js("(() => { const o = __arena.sim.targets.find((q) => q.kind === 'spark'); return Rules.at(o); })()"); await mouse('mouseDown', X, Y); await mouse('mouseUp', X, Y); }
+  check('a click catches a spark', await js('__arena.sim.caught') === was + 1);
+  const m0 = await js('[__arena.sim.score, __arena.sim.caught].join()'); await mouse('mouseDown', 40, 700); await mouse('mouseUp', 40, 700);
+  check('a miss does nothing', await js('[__arena.sim.score, __arena.sim.caught].join()') === m0);
+  await until(() => js("__arena.sim.targets.some((o) => o.kind === 'mine' && o.age < 0.8) && __arena.sim.t > 7.2"), 12000); await capture(A.win, 'harvest');
+  await js('__arena.sim.t = 19.8; void 0'); await screenIs('done'); await wait(100); await capture(A.win, 'harvest-done');
+  check('its sparks are counted once and the result names the best chain', d.stats.sparks === Number(once.split(',')[2]) + await js("Number(/with (\\d+) of/.exec(document.getElementById('highlight').textContent)[1])") && d.best.harvest > 0, stats());
+  const end = stats(); await press('again'); await until(() => A.playing, 3000); A.win.close();
+  check('closing the window mid-round awards nothing and leaves no window', await until(() => !A.win && !A.playing && main.win.isVisible(), 3000) && stats() === end);
+  check('the arena keeps a steady frame rate, with no snow over it', gaps < 30, `p95 ${gaps.toFixed(1)} ms between frames, ${cost.toFixed(1)} ms to draw one`);
+}
+
 async function run(x) {
   if (process.env.VOLT_SHOWCASE) return showcase(x);
   const { app, brain, progress } = x;
   try {
     await until(() => x.pet && x.pet.isVisible());
     await wait(800);
-    if (['powers', 'stunts'].includes(process.env.VOLT_SMOKE)) { await (process.env.VOLT_SMOKE === 'powers' ? powers : stunts)(x); const bad = results.filter((r) => !r).length; console.log(bad ? `${bad} FAILED` : 'ALL PASS'); app.exit(bad ? 1 : 0); return; }
+    const only = { powers, stunts, arcade }[process.env.VOLT_SMOKE];
+    if (only) { await only(x); const bad = results.filter((r) => !r).length; console.log(bad ? `${bad} FAILED` : 'ALL PASS'); app.exit(bad ? 1 : 0); return; }
     const st = await x.pet.webContents.executeJavaScript('window.__volt.stats()');
     check('renderer runs VoltEngine in a sandbox', st.engine === 'object' && st.actions === 72 && st.opaque > 500, JSON.stringify({ engine: st.engine, opaque: st.opaque }));
     check('nearest-neighbour canvas at the chosen size', !st.smoothing && st.canvas[0] === C.FRAME * x.state().zoom, `canvas ${st.canvas}`);
@@ -278,46 +344,7 @@ async function run(x) {
     check('friend leaves cleanly', !x.buddy && brain.friend === null);
 
     // ---- games
-    x.toys.startSparks();
-    await until(() => x.toys.sparks.length > 0, 3000);
-    const sp = x.toys.sparks[0];
-    await until(() => sp.win && !sp.win.webContents.isLoading(), 3000);
-    x.toys.press(sp.win.webContents);
-    check('clicking a spark catches it', x.toys.game?.caught === 1 && sp.dead);
-    {
-      const hud = x.toys.hud, a = x.toys.game.area;
-      await until(() => hud && !hud.webContents.isLoading(), 3000); await wait(300);
-      const hb = hud.getBounds(), near = (p, q) => Math.abs(p - q) <= 4;   // 150% DPI rounds the window by a few px
-      check('sparks get a bounded play area that catches missed clicks', near(hb.x, a.x) && near(hb.y, a.y) && near(hb.width, a.width) && !hud.isFocusable()
-        && x.toys.sparks.every((s) => s.x >= a.x && s.x <= a.x + a.width && s.y0 >= a.y && s.y0 <= a.y + a.height), JSON.stringify({ a, hb }));
-      const hs = await hud.webContents.executeJavaScript('["score","time","stop"].map((i) => document.getElementById(i).textContent)');
-      await capture(hud, 'sparks-play-area');
-      check('play area shows a live score, timer and Cancel', /^Caught 1 of \d+$/.test(hs[0]) && /^\d+ s$/.test(hs[1]) && hs[2] === 'Cancel', hs.join(' | '));
-      check('a running spark game has Stop at the top of the menu', labels(x.petMenu()).includes('Stop catch the sparks'));
-    }
-    x.toys.game.t = 19.9;
-    await until(() => !x.toys.game, 8000);
-    check('spark game ends and tidies up', !x.toys.game && !x.toys.hud);
-    x.toys.startSparks(); await until(() => x.toys.hud && !x.toys.hud.webContents.isLoading(), 3000); await until(() => x.toys.sparks.length > 0, 3000);
-    await x.toys.hud.webContents.executeJavaScript('document.getElementById("stop").click()');
-    check('Cancel on the play area stops the game at once', await until(() => !x.toys.game && !x.toys.hud && !x.toys.sparks.length, 2000));
-    x.toys.toggleBall();
-    const ball = x.toys.ball;
-    const bwa = screen.getDisplayNearestPoint({ x: Math.round(ball.x), y: Math.round(ball.y) }).workArea;
-    const y0 = ball.y;
-    await until(() => ball.y >= bwa.y + bwa.height - 19, 4000);
-    check('ball falls to the floor under gravity', ball.y >= bwa.y + bwa.height - 19 && ball.y > y0, `${Math.round(y0)} -> ${Math.round(ball.y)}`);
-    brain.reset(brain.x, wa2.y + wa2.height);
-    await until(() => brain.step.motion === 'seek' || ball.chasing, 6000);
-    check('Volt runs after the ball', ball.chasing || brain.step.motion === 'seek');
-    {
-      const hud = x.toys.hud; await until(() => hud && !hud.webContents.isLoading(), 3000); await wait(300);
-      const t = await hud.webContents.executeJavaScript('["title","score","stop"].map((i) => document.getElementById(i).textContent)');
-      check('fetch shows progress and a visible Stop', t[0] === 'Fetch' && /^\d+ fetch(es)?$/.test(t[1]) && t[2] === 'Stop fetch' && labels(x.petMenu()).includes('Stop fetch (put the ball away)'), t.join(' | '));
-      await hud.webContents.executeJavaScript('document.getElementById("stop").click()');
-      await until(() => !x.toys.ball, 2000);
-    }
-    check('Stop fetch puts the ball away', !x.toys.ball && ball.dead && !x.toys.hud);
+    if (process.env.VOLT_SMOKE !== 'rest') await arcade(x);
 
     // ---- daily outfit
     const before = JSON.stringify(progress.look(progress.data.form));

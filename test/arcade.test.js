@@ -1,0 +1,79 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const R = require('../src/arcade/rules.js');
+
+const seeded = (n) => () => ((n = (n * 1664525 + 1013904223) >>> 0) / 4294967296);
+const run = (s, secs, each = () => {}) => { for (let t = 0; t < secs && s.phase !== 'over'; t += 1 / 60) { each(s); R.advance(s, 1 / 60); } return s; };
+
+test('Thunderball: five throws, then over; the score is exactly its catches, hoops and stars', () => {
+  const s = R.start('thunderball', seeded(3));
+  for (let i = 0; i < 5; i++) { assert.strictEqual(s.phase, 'aim'); assert.ok(R.launch(s)); assert.ok(!R.launch(s)); while (s.phase === 'fly' || s.phase === 'rest') R.advance(s, 1 / 60); }
+  assert.strictEqual(s.phase, 'over'); assert.ok(R.clean('thunderball', R.result(s)));
+});
+
+test('Thunderball: every throw has a perfect answer, and a weak one scores nothing', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    let best = 0;
+    for (let a = 40; a <= 70 && best < 120; a += 1) for (let p = 0.4; p <= 0.9 && best < 120; p += 0.02) {
+      const s = R.start('thunderball', seeded(seed)); s.angle = a; s.power = p; R.launch(s);
+      while (s.phase === 'fly') R.advance(s, 1 / 120); best = Math.max(best, s.last);
+    }
+    assert.strictEqual(best, 120, `seed ${seed}: best ${best}`);
+  }
+  const s = R.start('thunderball', seeded(1)); s.angle = 20; s.power = 0; R.launch(s); while (s.phase === 'fly') R.advance(s, 1 / 60); assert.strictEqual(s.last, 0);
+});
+
+test('Thunderball: a full-power ball cannot skip the hoop, whatever the frame rate', () => {
+  for (const dt of [1 / 144, 1 / 60, 1 / 20, 0.1]) {
+    const s = R.start('thunderball', seeded(2)); R.launch(s); s.ball.x = 600; s.ball.vx = 1240; s.ball.vy = 0; s.ball.y = R.hoopY(s, s.t + 0.026);
+    for (let i = 0; i < 5; i++) R.advance(s, dt);
+    assert.ok(s.got.hoop, `dt ${dt}`); assert.strictEqual(s.hoops, 1);
+  }
+});
+
+test('Thunderball: a bounce keeps 68%, and the preview is the real path', () => {
+  const s = R.start('thunderball', seeded(4)); s.angle = 30; s.power = 0; const dots = R.preview(s); R.launch(s);
+  let t = 0, worst = 0, before = 0; while (!s.ball.bounces) { before = s.ball.vy; R.advance(s, 1 / 120); t += 1 / 120; const d = dots[Math.round(t / 0.075) - 1]; if (d && Math.abs(t / 0.075 - Math.round(t / 0.075)) < 1e-6) worst = Math.max(worst, Math.hypot(d[0] - s.ball.x, d[1] - s.ball.y)); }
+  assert.ok(worst < 8, `preview off by ${worst}`); assert.ok(Math.abs(-s.ball.vy / (before + R.TB.g / 120) - 0.68) < 0.001);
+  assert.strictEqual(R.aimAt(150, 550), null); assert.ok(R.aimAt(600, 200).angle > 30);
+});
+
+test('Storm Harvest: at most six targets, always 100 apart, no mine under the pointer or before second 5', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const s = R.start('harvest', seeded(seed)), seen = new Set(), golds = []; s.pointer = [300 + seed * 25, 300];
+    run(s, 25, () => {
+      assert.ok(s.targets.length <= 6);
+      for (const o of s.targets) {
+        const [x, y] = R.at(o); assert.ok(x > 60 && x < 1220 && y > 150 && y < 500);
+        for (const q of s.targets) if (q !== o) { const [a, b] = R.at(q); assert.ok(Math.hypot(a - x, b - y) >= 100, `${Math.hypot(a - x, b - y)}`); }
+        if (!seen.has(o.id)) { seen.add(o.id); if (o.kind === 'gold') golds.push(s.t); if (o.kind === 'mine') assert.ok(s.t >= 5 && Math.hypot(x - s.pointer[0], y - s.pointer[1]) > 100); }
+      }
+    });
+    assert.strictEqual(s.phase, 'over'); assert.strictEqual(golds.length, 2); assert.ok(Math.abs(golds[0] - 7) < 0.6 && Math.abs(golds[1] - 15) < 0.6, golds.join());
+    assert.ok(s.spawned >= 22 && s.spawned <= 32, String(s.spawned)); assert.strictEqual(s.score, 0);
+  }
+});
+
+test('Storm Harvest: chain to five, gold links three, a mine breaks it, a blank miss and the final burst change nothing', () => {
+  const s = R.start('harvest', seeded(5)), put = (kind, x, y = 300) => { const o = { id: ++s.id, kind, x, y, age: 0 }; s.targets.push(o); if (kind === 'spark') s.spawned++; return o; };
+  s.next = 99; s.mine = 99; s.golds = 2;
+  for (let i = 0; i < 6; i++) { assert.ok(R.collect(s, put('spark', 200))); } assert.strictEqual(s.score, 10 + 20 + 30 + 40 + 50 + 50);
+  assert.ok(!R.tap(s, 900, 300)); assert.strictEqual(s.chain, 5);
+  R.collect(s, put('mine', 400)); assert.deepStrictEqual([s.score, s.chain], [180, 0]);
+  for (const x of [500, 640, 760, 700]) put('spark', x, x === 700 ? 420 : 300); put('spark', 1100);
+  R.collect(s, put('gold', 620, 200)); assert.strictEqual(s.targets.length, 2); assert.strictEqual(s.score, 180 + 60); assert.strictEqual(s.chain, 3);
+  run(s, 1.5); R.collect(s, put('spark', 300)); assert.strictEqual(s.chain, 1);
+  const o = put('spark', 300); s.t = 19.99; R.advance(s, 0.05); assert.strictEqual(s.phase, 'burst'); assert.ok(!R.collect(s, o)); assert.strictEqual(s.score, 250);
+});
+
+test('Storm Harvest: arrows walk the targets left to right; the pointer picks the nearest', () => {
+  const s = R.start('harvest', seeded(6)); for (const [id, x] of [[1, 700], [2, 200], [3, 1000]]) s.targets.push({ id, kind: 'spark', x, y: 300, age: 0 });
+  const order = []; for (let i = 0; i < 4; i++) { R.cycle(s, 1); order.push(s.pick); } assert.deepStrictEqual(order, [2, 1, 3, 2]); R.cycle(s, -1); assert.strictEqual(R.picked(s).id, 3);
+  assert.ok(R.tap(s, ...R.at(s.targets[0]))); assert.strictEqual(s.targets.length, 2);
+});
+
+test('results are validated before anything is awarded', () => {
+  assert.ok(R.clean('thunderball', { score: 120, catches: 1, hoops: 1, stars: 1 })); assert.ok(R.clean('harvest', { score: 150, caught: 5, spawned: 9, chain: 5 }));
+  for (const [g, r] of [['thunderball', { score: 600, catches: 1, hoops: 1, stars: 1 }], ['thunderball', { score: 240, catches: 6, hoops: 0, stars: 0 }], ['harvest', { score: 9000, caught: 5, spawned: 9, chain: 5 }], ['harvest', { score: 10, caught: 9, spawned: 5, chain: 1 }], ['harvest', null], ['chess', { score: 0 }]]) assert.strictEqual(R.clean(g, r), null);
+});

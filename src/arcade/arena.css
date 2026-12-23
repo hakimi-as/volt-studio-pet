@@ -1,0 +1,41 @@
+/* --u is one layout unit (1/1280 of the stage) in CSS px; arena.js sets it. */
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#050a1a;overflow:hidden;color:#e8eefc;font:400 max(14px,calc(var(--u)*20))/1.45 "Segoe UI",system-ui,sans-serif;user-select:none}
+#stage{position:absolute;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;cursor:crosshair;touch-action:none}
+h1{font:700 max(19px,calc(var(--u)*34))/1.15 Georgia,"Times New Roman",serif;color:#fff2d3}
+button{font:600 max(14px,calc(var(--u)*19))/1 "Segoe UI",system-ui,sans-serif;color:#fff;background:#264064;border:0;border-radius:calc(var(--u)*8);min-height:max(36px,calc(var(--u)*48));min-width:max(72px,calc(var(--u)*108));padding:0 max(12px,calc(var(--u)*20));cursor:pointer}
+button:hover{background:#32527f}
+button:active{background:#1d3350}
+button:focus-visible{outline:3px solid #7bfaf2;outline-offset:2px}
+.red{background:#8b3347}.red:hover{background:#a53f56}.red:active{background:#74293a}
+.quiet{background:transparent;box-shadow:inset 0 0 0 2px #45628f}
+.plate{position:absolute;left:calc(var(--u)*28);width:calc(var(--u)*1224);background:#081127f0;border-radius:calc(var(--u)*8)}
+#top{top:calc(var(--u)*25);height:max(48px,calc(var(--u)*76));display:flex;align-items:center;gap:max(8px,calc(var(--u)*14));padding:0 calc(var(--u)*19) 0 calc(var(--u)*30)}
+#top h1{width:calc(var(--u)*475);white-space:nowrap}
+#stats{flex:1;color:#7bfaf2;font-weight:700;font-variant-numeric:tabular-nums;white-space:pre}
+#help{top:calc(var(--u)*630);height:calc(var(--u)*62);display:flex;align-items:center;padding:0 calc(var(--u)*26)}
+#helpButton{display:none}
+.small #helpButton{display:block}
+.small #top h1{width:auto;margin-right:12px}
+.small #help{display:none;top:auto;bottom:calc(var(--u)*20);height:auto;padding:8px 12px}
+.small.help #help{display:flex}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(94%,max(380px,calc(var(--u)*600)));max-height:96%;padding:max(16px,calc(var(--u)*40));background:#081127f5;border-radius:calc(var(--u)*14)}
+.wide{width:min(94%,calc(var(--u)*960))}
+.panel h1{margin-bottom:max(10px,calc(var(--u)*22))}
+.row{display:flex;gap:12px;margin-top:max(14px,calc(var(--u)*30))}
+#cards{display:grid;grid-template-columns:1fr 1fr;gap:max(12px,calc(var(--u)*20))}
+#cards button{display:flex;align-items:center;gap:calc(var(--u)*20);text-align:left;padding:calc(var(--u)*24);background:#13233f}
+#cards button:hover{background:#1c3259}
+#cards img{width:calc(var(--u)*112);height:calc(var(--u)*112);flex:none}
+#cards span{display:grid;gap:max(4px,calc(var(--u)*8))}
+#cards b{font:700 max(17px,calc(var(--u)*27))/1.15 Georgia,serif;color:#fff2d3}
+#cards small{font-size:max(13px,calc(var(--u)*17));font-weight:400;line-height:1.35;color:#cbd7ee}
+#cards i{font-size:max(13px,calc(var(--u)*17));font-style:normal;color:#7bfaf2}
+#rules{padding-left:1.1em;display:grid;gap:max(4px,calc(var(--u)*10))}
+#points{font:700 max(28px,calc(var(--u)*56))/1.1 Georgia,serif;color:#7bfaf2;font-variant-numeric:tabular-nums}
+#best{color:#fff2d3;margin:.4em 0}
+#menu,#intro,#paused,#done,#top,#help{display:none}
+[data-screen=menu] #menu,[data-screen=intro] #intro,[data-screen=done] #done,[data-screen=play].paused #paused{display:block}
+[data-screen=play] #top{display:flex}
+[data-screen=play]:not(.small) #help{display:flex}

@@ -10,7 +10,7 @@ const Storm = require('./storm');
 const { createDirector } = require('./aura-director');
 const { loadAssets, AssetError } = require('./assets');
 const { Companion } = require('./companion');
-const { Toys } = require('./toys');
+const { Arcade } = require('./arcade/host');
 const { computeSurfaces } = require('./world');
 const { encodeGif } = require('./gif');
 const winapi = require('./winapi');
@@ -25,7 +25,7 @@ const udArg = process.argv.find((a) => a.startsWith('--user-data='));
 app.setPath('userData', udArg ? udArg.slice('--user-data='.length)
   : SMOKE ? path.join(require('os').tmpdir(), `volt-smoke-${process.pid}`) : path.join(app.getPath('appData'), 'volt-studio-pet'));
 
-let A, Engine, progress, mainC = null, buddyC = null, toys = null, fx = null, tray = null, wardrobe = null, journal = null, lw = null;
+let A, Engine, progress, mainC = null, buddyC = null, arcade = null, fx = null, tray = null, wardrobe = null, journal = null, lw = null;
 let paused = false, clickThrough = false, quitting = false, fullscreenHidden = false, away = false;
 let zoom = C.DEFAULT_ZOOM;
 let lastTick = process.hrtime.bigint();
@@ -33,7 +33,7 @@ let world = { cursor: { x: 0, y: 0 }, windows: [], surfaces: [] };
 let worldAcc = 0, slowAcc = 0, focusUntil = 0, breakTimer = null, saveTimer = null, dlWatcher = null, dlDebounce = 0;
 let wardTarget = 'main';
 let wish = null, nextWishAt = Date.now() + 3 * 60_000, musicSecs = 0, danceReadyAt = 0, previewSnow = false, hotkeyTrouble = [];
-const WISHES = { snack: ['a snack', 'snack'], drink: ['a drink', 'drop'], ball: ['the ball', 'ball'], game: ['a game of sparks', 'spark'],
+const WISHES = { snack: ['a snack', 'snack'], drink: ['a drink', 'drop'], ball: ['a game of Thunderball', 'ball'], game: ['a round of Storm Harvest', 'spark'],
   pets: ['some pets', 'heart'], music: ['music', 'note'], read: ['a story', 'book'] };
 
 // -------------------------------------------------------------------- helpers
@@ -96,13 +96,24 @@ const ctx = {
   stormReady: (c) => prefs().effects === 'off' || fx.ready(c.displayFor(c.brain.x, c.brain.y).id),
   storm: (c) => syncStorm(c),
   aura: (c, event) => auraEvent(c, event),
-  gameOver: (caught, total) => {
+  fullscreen: () => fullscreenHidden,
+  /** One completed arcade round: the same care, wish and statistics the old ball and spark games used. */
+  gameOver: (game, r) => {
     progress.data.mood = mainC.brain.mood;
     mainC.brain.cheer(C.MOOD.game);
-    mainC.brain.perform(caught >= Math.max(5, total * 0.6) ? ['celebrate'] : ['laugh']);
-    if (caught > 0) { care('game'); note('sparks', caught); }
+    if (game === 'thunderball') {
+      mainC.brain.perform(r.catches >= 3 ? ['celebrate'] : ['laugh']);
+      if (r.catches) { care('fetch'); if (r.catches > 1) note('fetches', r.catches - 1); }      // care() itself counts the first
+      grantWish('ball');
+    } else {
+      mainC.brain.perform(r.caught >= Math.max(5, r.spawned * 0.6) ? ['celebrate'] : ['laugh']);
+      if (r.caught) { care('game'); note('sparks', r.caught); }
+      grantWish('game');
+    }
     note('games');
-    notify(`You caught ${caught} of ${total} sparks!`);
+    const best = progress.data.best; best[game] = Math.max(best[game], r.score);
+    scheduleSave();
+    return { best: { ...best } };
   },
 };
 
@@ -130,8 +141,7 @@ function setFullscreenHidden(on) {
   if (on === fullscreenHidden) return;
   fullscreenHidden = on;
   if (on) lw?.cancelAll('fullscreen');
-  companions().forEach((c) => c.setHidden(on));
-  toys?.setHidden(on);
+  companions().forEach((c) => c.setHidden(on || (c === mainC && !!arcade?.playing)));
   fx?.setHidden(on);
 }
 
@@ -169,7 +179,6 @@ function tick() {
   stuntTick(dt);
   lw?.tick(dt);                                   // Lanternwatch shares this one clock
   for (const c of companions()) c.tick(dt, world);
-  toys.tick(dt);
 }
 
 // -------------------------------------------------------------------- Stormbound: the light of a running power
@@ -196,7 +205,7 @@ function syncStorm(c) {
 /** Natural auras: AuraDirector decides, once per real event. Long rare scenes aren't built, so rareAvailable stays false. */
 const directors = { main: createDirector(), buddy: createDirector() }, RATE = { rare: 0.5, normal: 1, frequent: 2 };
 const auraOk = (c) => prefs().aura !== 'off' && prefs().effects !== 'off' && !c.hidden && !c.script && !c.dragging && !c.brain.sleeping && !paused && !fullscreenHidden
-  && !prefs().reducedMotion && !focusUntil && !away && !toys?.game && !toys?.ball && !lw?.battle && !lw?.theatre && !fx?.celebrating;
+  && !prefs().reducedMotion && !focusUntil && !away && !arcade?.playing && !lw?.battle && !lw?.theatre && !fx?.celebrating;
 function auraEvent(c, event) {
   const hit = directors[c.role].signal({ form: c.formIndex, event, now: performance.now() * RATE[prefs().auraRate], occupied: !!c.aura || !!c.power() || !auraOk(c) });
   if (hit) startAura(c);
@@ -285,8 +294,6 @@ function grantWish(kind) {
   note('wishes');
   refreshMenus();
 }
-function startSparks() { if (toys.startSparks()) grantWish('game'); refreshMenus(); }
-function toggleBall() { if (toys.toggleBall()) grantWish('ball'); refreshMenus(); }
 
 // -------------------------------------------------------------------- music: he dances when something's playing
 function tickDance() {
@@ -303,7 +310,7 @@ function tickDance() {
 const snowSeason = (d) => (d.getMonth() === 11 && d.getDate() >= 10) || (d.getMonth() === 0 && d.getDate() <= 10);
 function tickSeasons() {
   const d = new Date(), t = today(d), ev = progress.data.events, on = prefs().seasonal;
-  const snow = previewSnow || (on && snowSeason(d));
+  const snow = !arcade?.playing && (previewSnow || (on && snowSeason(d)));      // never over a game; it returns with him
   if (snow !== fx.snow) fx.setSnow(snow);
   if (snow && on && ev.snow !== t) { ev.snow = t; note('snow'); }
   if (!on) return;
@@ -437,7 +444,7 @@ function applyDailyOutfit(force = false) {
 // -------------------------------------------------------------------- settings
 function setPaused(on) {
   paused = on;
-  if (on) { stuntNext = null; if (stunt) mainC.endScript('pause'); lw?.cancelAll('pause'); stopPowers(); }
+  if (on) { arcade?.pause(); stuntNext = null; if (stunt) mainC.endScript('pause'); lw?.cancelAll('pause'); stopPowers(); }
   companions().forEach((c) => { c.brain.paused = on; });
   lastTick = process.hrtime.bigint();
   refreshMenus();
@@ -641,7 +648,7 @@ function openHaven(){
  havenWin.loadFile(path.join(__dirname,'legend','index.html'))
 }
 function availableStunt(){
- return !!mainC?.win&&!mainC.hidden&&!mainC.dragging&&!paused&&!fullscreenHidden&&!away&&!quitting&&!focusUntil&&!lw?.battle&&!lw?.theatre&&!toys?.game&&!toys?.ball&&!fx?.celebrating
+ return !!mainC?.win&&!mainC.hidden&&!mainC.dragging&&!paused&&!fullscreenHidden&&!away&&!quitting&&!focusUntil&&!lw?.battle&&!lw?.theatre&&!arcade?.playing&&!fx?.celebrating
 }
 function stuntStart(i) {
   if (!availableStunt() || mainC.script) return;
@@ -735,16 +742,13 @@ function petMenu(c = mainC) {
 
 function gameItems() {
   return [
-    { label: 'Catch the sparks', enabled: !toys.game, click: startSparks },
-    { label: toys.ball ? 'Put the ball away' : 'Throw the ball', click: toggleBall },
+    { label: 'Thunderball…', click: () => arcade.open('thunderball') },
+    { label: 'Storm Harvest…', click: () => arcade.open('harvest') },
   ];
 }
 /** A running game is stopped from the top of the menu, not from inside Games. */
 function stopGameItems() {
-  return [
-    ...(toys.game ? [{ label: 'Stop catch the sparks', click: () => { toys.cancelSparks(); refreshMenus(); } }] : []),
-    ...(toys.ball ? [{ label: 'Stop fetch (put the ball away)', click: toggleBall }] : []),
-  ];
+  return arcade.playing ? [{ label: `Stop ${arcade.title}`, click: () => arcade.stop() }] : [];
 }
 function groupedActions(c) {
   const groups = {};
@@ -893,9 +897,7 @@ function wireIpc() {
     note('files'); care('snack', c);
   });
   lw.wireIpc(ipcMain);
-  ipcMain.on('toy:press', (e) => toys.press(e.sender));
-  ipcMain.on('toy:release', (e) => toys.release(e.sender));
-  ipcMain.on('hud:cancel', (e) => toys.cancel(e.sender));
+  arcade.wire();
 
   ipcMain.handle('ward:state', wcall(() => publicState()));
   ipcMain.handle('ward:tint', wcall(() => liveTint()));
@@ -939,7 +941,7 @@ function quit() {
   quitting = true;
   save();
   clearInterval(breakTimer); dlWatcher?.close();
-  lw?.destroy(); toys?.stopAll(); fx?.destroy(); globalShortcut.unregisterAll();
+  lw?.destroy(); arcade?.destroy(); fx?.destroy(); globalShortcut.unregisterAll();
   tray?.destroy(); tray = null;
   wardrobe?.destroy();
   companions().forEach((c) => c.destroy());
@@ -977,14 +979,14 @@ app.whenReady().then(() => {
   const onAny = p && screen.getAllDisplays().some((x) => p.x >= x.bounds.x && p.x < x.bounds.x + x.bounds.width && p.y > x.bounds.y && p.y <= x.bounds.y + x.bounds.height);
   b.place(onAny ? Math.min(Math.max(p.x, sb.left), sb.right) : sb.left + (sb.right - sb.left) * 0.75, sb.floor);
 
-  toys = new Toys(ctx);
+  arcade = new Arcade(ctx);
   fx = new Fx(ctx);
   lw = createLanternwatch({
     progress, A, fx, companions, main: () => mainC, buddy: () => buddyC, world: () => world, prefs, zoom: () => zoom, today, SMOKE,
     secure, lockDown, scheduleSave, refreshMenus,
     basicOk: () => !!mainC && !paused && !fullscreenHidden && !away && !quitting && !mainC.hidden,
     // the existing features outrank ambient events (skipped, never queued)
-    busy: () => !!(toys.game || toys.ball || wish || wardrobe || journal || focusUntil || fx.celebrating || mainC.brain.anim === 'eat' || mainC.dragging),
+    busy: () => !!(arcade.playing || wish || wardrobe || journal || focusUntil || fx.celebrating || mainC.brain.anim === 'eat' || mainC.dragging),
   });
   wireIpc();
   mainC.create();
@@ -1019,7 +1021,7 @@ app.whenReady().then(() => {
   if (SMOKE) require('./smoke').run({
     app, get pet() { return mainC.win; }, get wardrobe() { return wardrobe; }, get tray() { return tray; },
     get brain() { return mainC.brain; }, get fx() { return fx; }, get journal() { return journal; }, openJournal, whistle, doTrick, tickWish, grantWish, tickSeasons, celebrateBig,
-    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setSeasonal, openHaven, stuntStart, get haven() { return havenWin; }, get stunt() { return stunt; }, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get toys() { return toys; },
+    get wish() { return wish; }, get lw() { return lw; }, setWishSoon: () => { wish = null; nextWishAt = 0; }, setSeasonal, openHaven, stuntStart, get haven() { return havenWin; }, get stunt() { return stunt; }, setPreviewSnow: (v) => { previewSnow = v; }, get buddy() { return buddyC; }, get main() { return mainC; }, get arcade() { return arcade; }, setWish: (kind) => { wish = { kind, until: Date.now() + 6e5 }; },
     world: () => world, senseWorld, progress, A, Engine,
     boundsFor: (d) => mainC.screenBounds(d), displayFor: (x, y) => mainC.displayFor(x, y),
     setClickThrough, setPaused, setZoom, resetPosition, setLook, setForm, setSandbox, setBuddy, openWardrobe,

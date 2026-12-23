@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Volt games</title>
+<link rel="stylesheet" href="arena.css">
+</head>
+<body data-screen="menu">
+<main id="stage">
+  <canvas id="view" tabindex="0" aria-label="Play area"></canvas>
+
+  <header id="top" class="plate">
+    <h1 id="title"></h1>
+    <p id="stats"></p>
+    <button id="helpButton" type="button" aria-expanded="false" aria-controls="help">Help</button>
+    <button id="pause" type="button">Pause</button>
+    <button id="stop" class="red" type="button">Stop</button>
+  </header>
+  <p id="help" class="plate"></p>
+
+  <section id="menu" class="panel wide">
+    <h1>Games</h1>
+    <div id="cards">
+      <button type="button" data-game="thunderball"><img src="../../assets/stormbound/ball.png" alt=""><span><b>Thunderball</b><small>Throw through the moving hoop to Volt</small><i></i></span></button>
+      <button type="button" data-game="harvest"><img src="../../assets/stormbound/spark.png" alt=""><span><b>Storm Harvest</b><small>Chain sparks and dodge the mines</small><i></i></span></button>
+    </div>
+  </section>
+
+  <section id="intro" class="panel">
+    <h1 id="introTitle"></h1>
+    <ul id="rules"></ul>
+    <div class="row"><button id="start" type="button">Start</button><button class="quiet" data-back type="button">Back to Games</button></div>
+  </section>
+
+  <section id="paused" class="panel">
+    <h1>Paused</h1>
+    <div class="row"><button id="resume" type="button">Resume</button><button id="stop2" class="red" type="button">Stop</button></div>
+  </section>
+
+  <section id="done" class="panel" aria-live="polite">
+    <h1 id="doneTitle"></h1>
+    <p id="points"></p>
+    <p id="best"></p>
+    <p id="highlight"></p>
+    <div class="row"><button id="again" type="button">Play again</button><button class="quiet" data-back type="button">Back to Games</button></div>
+  </section>
+</main>
+<script src="../../assets/engine/VoltEngine.js"></script>
+<script src="../storm.js"></script>
+<script src="rules.js"></script>
+<script src="arena.js"></script>
+</body>
+</html>

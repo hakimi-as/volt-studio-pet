@@ -129,7 +129,7 @@ class Companion {
   }
 
   place() {
-    if (!this.win) return;
+    if (!this.win || this.hidden) return;            // moving an unseen window slows down everything on screen
     const side = Math.ceil(C.FRAME * this.px);
     const r = this.script?.win || { ...this.corner(), width: side, height: side };
     const key = `${r.x},${r.y},${side}`;
@@ -139,7 +139,7 @@ class Companion {
   }
 
   sendFrame(force = false) {
-    if (!this.win) return;
+    if (!this.win || (this.hidden && !force)) return;
     const b = this.brain, more = this.script?.more, frame = more?.frame ?? b.frame, th = this.thought && Date.now() < this.thought.until ? this.thought.icon : null;
     const pose = this.script?.pose || null, tint = this.tint, storm = this.power();
     const key = `${b.anim}|${frame}|${more ? more.stunt.t + '/' + this.script.pose?.cut : ''}|${b.facing}|${th}|${pose ? [pose.ax, pose.ay, pose.rot, pose.fx, pose.fy, pose.hidden].map((v) => (typeof v === 'number' ? v.toFixed(2) : v)).join(',') : ''}|${tint ? tint.to + '>' + tint.from + '@' + tint.mix : ''}|${storm ? storm.kind + storm.age : ''}`;
@@ -182,7 +182,7 @@ class Companion {
     if (on && this.script) this.endScript('hide');
     if (on) this.stopPower();
     if (!this.win) return;
-    if (on) this.win.hide(); else { this.win.showInactive(); this.lastPlaced = ''; this.place(); }
+    if (on) this.win.hide(); else { this.lastPlaced = ''; this.place(); this.sendFrame(true); this.win.showInactive(); }
   }
 
   stopPower() { this.aura = null; if (this.brain.stopPower()) { this.place(); this.sendFrame(true); } this.ctx.storm(this); }

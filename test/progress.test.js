@@ -179,3 +179,10 @@ test('treasure, names, hatch day survive a save round trip', () => {
   const r = new Progress(f, wardrobe); r.load();
   assert.deepStrictEqual([r.data.names.main, r.data.stats.pets, r.data.tricks, r.data.diary, r.data.hatched.length], ['', 0, {}, {}, 10]);
 });
+
+test('arcade best scores survive a reload; old saves and bad values start at zero', () => {
+  const f = tmp(), load = (best) => { fs.writeFileSync(f, JSON.stringify({ version: 2, xp: 0, form: 0, looks: [], prefs: {}, best })); const p = new Progress(f, wardrobe); p.load(); return p.data.best; };
+  assert.deepStrictEqual(load({ thunderball: 340, harvest: 180, chess: 9 }), { thunderball: 340, harvest: 180 });
+  assert.deepStrictEqual(load(undefined), { thunderball: 0, harvest: 0 });
+  assert.deepStrictEqual(load({ thunderball: -5, harvest: 'x' }), { thunderball: 0, harvest: 0 });
+});

@@ -130,6 +130,7 @@ function defaults(wardrobe) {
     diary: {},                  // 'YYYY-MM-DD' -> { stat: count }
     tricks: {},                 // trick -> practice/uses
     treasures: {},              // name -> count
+    best: { thunderball: 0, harvest: 0 },      // arcade scores
     events: { newYear: null, hatch: null, snow: null },
     lanternwatch: lanternDefaults(),       // optional expansion; everything starts off
   };
@@ -362,6 +363,7 @@ class Progress {
     if (raw.tricks && typeof raw.tricks === 'object') for (const t of TRICKS) if (isInt(raw.tricks[t], 0, 1e9)) d.tricks[t] = raw.tricks[t];
     if (raw.treasures && typeof raw.treasures === 'object') for (const t of TREASURES) if (isInt(raw.treasures[t], 1, 1e9)) d.treasures[t] = raw.treasures[t];
     if (raw.events && typeof raw.events === 'object') for (const k of ['newYear', 'hatch', 'snow']) if (isDay(raw.events[k])) d.events[k] = raw.events[k];
+    if (raw.best && typeof raw.best === 'object') for (const k of Object.keys(d.best)) if (isInt(raw.best[k], 0, 1e6)) d.best[k] = raw.best[k];
     if (raw.pos && Number.isFinite(raw.pos.x) && Number.isFinite(raw.pos.y)) d.pos = { x: raw.pos.x, y: raw.pos.y };
     d.lanternwatch = cleanLantern(raw.lanternwatch);
     const ok = (f) => d.prefs.sandbox || levelFor(d.xp) >= this.wardrobe.forms[f].level;
