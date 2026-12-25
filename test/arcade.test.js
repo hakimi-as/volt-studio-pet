@@ -114,3 +114,72 @@ test('Rift Runner: ten shards buy one rescue, and a cracked platform holds 0.9 s
   s.on = null; s.y = 699; s.vy = 300; R.advance(s, 0.02); assert.ok(!s.rescue && s.tries === 3 && s.vy < -900);
   const c = R.start('runner', seeded(4)); c.list = [{ x: -500, w: 9000, y: 470, cp: 0, crack: true }]; c.on = null; c.y = 469; R.advance(c, 0.05); assert.strictEqual(c.on, 0); let t = 0; while (c.on === 0) { R.advance(c, 1 / 120); t += 1 / 120; } assert.ok(Math.abs(t - 0.88) < 0.05, String(t));
 });
+
+/** Shoots what is lined up, leaves the path of anything about to arrive, otherwise flies to a drone or hoop. Acts on what is on screen only. */
+function skyBot(s) {
+  const near = [...s.bolts.map((b) => [b.x, b.y, R.SK.boltR]), ...s.objs.filter((o) => o.kind === 'drone' && !o.holds && o.z * R.SK.ramTime < 0.6).map((o) => [o.x, o.y, R.SK.ramR])];
+  const free = (x, y) => near.every(([a, b, r]) => Math.hypot(a - x, b - y) > r + 12), t = s.objs.find((o) => o.kind === 'drone') || s.objs.find((o) => o.kind === 'hoop');
+  let goal = t ? [t.x, t.y] : [640, 400];
+  if (!free(...goal)) { goal = [s.x, s.y]; let best = 1e9; for (let x = 130; x <= 1150; x += 20) for (let y = 175; y <= 560; y += 20) { const d = Math.hypot(x - s.x, y - s.y); if (d < best && free(x, y)) { best = d; goal = [x, y]; } } }
+  s.in.goal = goal; s.in.fire = true;
+}
+
+test('Skybreaker: three waves can be flown without a scratch and without dodging; the result is valid', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = run(R.start('skybreaker', seeded(seed)), 90, skyBot);
+    assert.strictEqual(s.phase, 'over'); assert.strictEqual(s.waves, 3); assert.strictEqual(s.hull, 3, `seed ${seed} was hit`); assert.ok(Math.abs(s.t - 69) < 0.2, String(s.t));
+    assert.ok(s.drones >= 6, `seed ${seed}: ${s.drones} drones`); assert.ok(R.clean('skybreaker', R.result(s)), JSON.stringify(R.result(s)));
+  }
+});
+
+test('Skybreaker: wave 1 is only hoops, wave 2 drones ram, wave 3 drones hold and shoot; sitting still loses', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = R.start('skybreaker', seeded(seed));
+    run(s, 90, () => { if (s.wave === 1) assert.ok(s.objs.every((o) => o.kind === 'hoop') && !s.bolts.length); if (s.wave === 2) assert.ok(!s.bolts.length); });
+    assert.ok(s.phase === 'over' && s.waves < 3 && s.hull === 0, `seed ${seed} survived idle`);
+  }
+});
+
+test('Skybreaker: three hits a drone, 180 ms a shot, 280 ms a dodge every 2.4 s, one second of grace', () => {
+  const s = R.start('skybreaker', seeded(2)); s.hoop = s.next = 99; s.in.fire = true; R.advance(s, 0.1); R.advance(s, 0.1); assert.strictEqual(s.shots.length, 2); s.in.fire = false; s.shots = []; s.events = [];
+  const d = { kind: 'drone', x: s.x, y: s.y, z: 0.5, age: 0, hp: 3 }; s.objs = [d]; s.in.fire = true; let t = 0; while (d.hp && t < 2) { R.advance(s, 1 / 60); t += 1 / 60; }
+  assert.strictEqual(s.score, 100); assert.strictEqual(s.events.filter((e) => e.type === 'hit').length, 3); s.in.fire = false; s.shots = [];
+  const bolt = () => s.bolts.push({ x: s.x, y: s.y, age: 0.899 });
+  assert.ok(R.evade(s)); assert.ok(!R.evade(s)); bolt(); R.advance(s, 0.02); assert.strictEqual(s.hull, 3);
+  for (let i = 0; i < 4; i++) R.advance(s, 0.1); bolt(); R.advance(s, 0.02); assert.strictEqual(s.hull, 2); bolt(); R.advance(s, 0.02); assert.strictEqual(s.hull, 2);
+  for (let i = 0; i < 21; i++) R.advance(s, 0.1); assert.ok(R.evade(s));
+});
+
+test('Skybreaker: a hoop is judged only at the near plane, whatever the frame rate', () => {
+  for (const dt of [1 / 144, 1 / 60, 0.1]) for (const [off, n] of [[60, 1], [90, 0]]) {
+    const s = R.start('skybreaker', seeded(2)); s.hoop = 99; s.objs = [{ kind: 'hoop', x: s.x + off, y: s.y, z: 0.1, age: 0 }];
+    R.advance(s, dt); assert.strictEqual(s.hoops, 0); for (let i = 0; i < 0.4 / dt; i++) R.advance(s, dt); assert.strictEqual(s.hoops, n); assert.strictEqual(s.score, 30 * n);
+  }
+});
+
+test('Pebblewick Guardian: impacts are 1.4 s apart, rescues never overlap a warning, and a perfect shift is possible', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const s = R.start('guardian', seeded(seed)), hits = []; let asked = 0;
+    run(s, 60, () => {
+      for (const e of s.events.splice(0)) { if (e.type === 'guarded') hits.push(s.t); if (e.type === 'stranded') asked++; }
+      if (s.lost || s.going) assert.strictEqual(s.warns.length, 0, `seed ${seed}: a rescue overlaps a warning`);
+      if (s.lost?.age > 1.5) R.rescue(s);
+      const w = s.warns[0]; if (w && w.age > 0.9 && !s.shield) assert.ok(R.guard(s, w.site));
+    });
+    for (let i = 1; i < hits.length; i++) assert.ok(hits[i] - hits[i - 1] >= 1.38, `seed ${seed}: ${hits[i] - hits[i - 1]}`);
+    assert.strictEqual(R.saved(s), 3); assert.ok(asked >= 4 && s.rescues === asked && s.guards >= 11, `${s.guards} ${s.rescues}/${asked}`); assert.ok(s.t > 45 && s.t < 47); assert.ok(R.clean('guardian', R.result(s)));
+  }
+});
+
+test('Pebblewick Guardian: one shield for 1.1 s, a miss closes the site, no site left ends the shift', () => {
+  const s = R.start('guardian', seeded(1)); assert.ok(!R.guard(s, 0)); s.plan = []; s.warns = [{ site: 0, age: 0 }];
+  assert.ok(R.guard(s, 0)); for (let i = 0; i < 19; i++) R.advance(s, 0.1); assert.deepStrictEqual([s.safe[0], s.guards], [false, 0]);      // raised too early
+  s.warns = [{ site: 1, age: 1 }, { site: 2, age: 0 }]; assert.ok(R.select(s, 1120, 520)); assert.ok(R.guard(s, 2)); assert.strictEqual(s.shield.site, 2); assert.ok(!R.guard(s, 0)); assert.ok(!R.select(s, 640, 300));
+  for (let i = 0; i < 9; i++) R.advance(s, 0.1); assert.strictEqual(R.saved(s), 1); for (let i = 0; i < 12; i++) R.advance(s, 0.1);
+  assert.strictEqual(s.phase, 'end'); for (let i = 0; i < 15; i++) R.advance(s, 0.1); assert.strictEqual(s.phase, 'over'); assert.strictEqual(R.result(s).saved, 0);
+});
+
+test('Skybreaker and Guardian results are validated too', () => {
+  assert.ok(R.clean('skybreaker', { score: 230, drones: 2, hoops: 1, waves: 2 })); assert.ok(R.clean('guardian', { score: 125, guards: 2, rescues: 1, saved: 3 }));
+  for (const [g, r] of [['skybreaker', { score: 999, drones: 2, hoops: 1, waves: 2 }], ['skybreaker', { score: 4100, drones: 41, hoops: 0, waves: 3 }], ['skybreaker', { score: 0, drones: 0, hoops: 0, waves: 4 }], ['guardian', { score: 126, guards: 2, rescues: 1, saved: 3 }], ['guardian', { score: 0, guards: 0, rescues: 0, saved: 4 }]]) assert.strictEqual(R.clean(g, r), null);
+});

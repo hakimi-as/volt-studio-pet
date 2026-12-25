@@ -1,25 +1,31 @@
 'use strict';
 // The arcade window: input, one clock and all drawing. The rules live in rules.js.
 const $ = (id) => document.getElementById(id), body = document.body, view = $('view'), g = view.getContext('2d');
-const { TB, SH, RR } = Rules, { sin, cos, PI, min, max, floor: F } = Math, { clamp, s: ease, mix, rand } = Storm.math;
+const { TB, SH, RR, SK, PG } = Rules, { sin, cos, PI, min, max, floor: F } = Math, { clamp, s: ease, mix, rand } = Storm.math;
 const TEXT = {
   thunderball: { help: 'Drag to aim  /  Release to throw  /  Right-click to reset', rules: ['Drag to aim and release to throw. You get five throws.', 'Clean hoop 60, catch 40, star 20.', 'Keyboard: Up and Down aim, Left and Right set power, Space throws.', 'Right-click while aiming to start the aim again. Esc pauses.'] },
   harvest: { help: 'Catch blue sparks  /  Avoid red mines  /  Gold links the chain', rules: ['Click blue sparks for 20 seconds. Quick catches build a chain worth up to 5 times as much.', 'Gold pulls in up to three sparks near it.', 'Red mines cost 20 points and break the chain.', 'Keyboard: arrow keys choose a target, Space catches it. Esc pauses.'] },
   runner: { help: 'Space or tap to jump, and again in the air  /  Down or swipe down to dive', rules: ['Volt runs by himself. Reach the portal at 600 m.', 'Space or tap jumps, and once more in the air. Down or a downward swipe dives.', 'You have three tries. A fall takes you back to the last checkpoint.', 'Ten shards earn one rescue. Cracked islands drop soon after you land. Esc pauses.'] },
+  skybreaker: { help: 'Steer with arrows or drag  /  Space to fire  /  Shift to dodge', rules: ['Fly through three waves of 20 seconds. You can take two hits; the third ends the run.', 'Line up with a drone and hold Space. Three hits break it, for 100 points. A clean hoop is 30.', 'Red rings show where danger will arrive. Move out, or dodge with Shift.', 'Mouse or touch: drag to steer, with Fire and Dodge at the bottom right. Esc pauses.'] },
+  guardian: { help: 'Click a warning to shield it, or press 1, 2, 3  /  Click or press R to rescue', rules: ['Guard the inn (1), the pier (2) and the lighthouse (3) for 45 seconds.', 'Click a warning, or press its number, once its ring turns blue. The shield lasts about a second.', 'A guard is 50 points. A missed strike closes that site for the round.', 'Between strikes, click a stranded goose or boat, or press R, for 25. Esc pauses.'] },
 };
 const art = {};
-for (const n of ['ball', 'hoop', 'star', 'spark', 'mine', 'island', 'portal', 'shard']) { art[n] = new Image(); art[n].src = `../../assets/stormbound/${n}.png`; }
+for (const n of ['ball', 'hoop', 'star', 'spark', 'mine', 'island', 'portal', 'shard', 'drone', 'heart', 'shield', 'goose', 'boat']) { art[n] = new Image(); art[n].src = `../../assets/stormbound/${n}.png`; }
 art.night = new Image(); art.night.src = '../../assets/stormbound/night.jpg';
+art.harbour = new Image(); art.harbour.src = '../../assets/stormbound/harbour-wide.jpg';
 
-let u = 1, scene = null, wide = null, info = { look: { form: 0, gear: [0, 0, 0, 0, 0, 0], dye: 0 }, best: {}, calm: false };
+let u = 1, scene = null, sceneOf = null, wide = null, info = { look: { form: 0, gear: [0, 0, 0, 0, 0, 0], dye: 0 }, best: {}, calm: false };
 let game = 'thunderball', sim = null, count = 0, last = 0, raf = 0, aiming = null, touch = null, fx = [], trail = [], mood = null, clock = 0;
+const keys = new Set(), hero = { x: 640, y: 250, dir: 1, at: 0 };                  // held keys (Skybreaker); where Volt hovers (Guardian)
+let firing = false;
+const letGo = () => { keys.clear(); firing = false; aiming = touch = null; if (sim?.in) Object.assign(sim.in, { x: 0, y: 0, fire: false, goal: null }); };
 const playing = () => body.dataset.screen === 'play', paused = () => body.classList.contains('paused'), live = () => playing() && !paused() && count <= 0;
 
 // ------------------------------------------------------------------ screens
 function show(screen) {
-  body.dataset.screen = screen; body.classList.remove('paused', 'help');
+  body.dataset.screen = screen; body.dataset.game = game; body.classList.remove('paused', 'help');
   if (screen !== 'play') { cancelAnimationFrame(raf); raf = 0; sim = null; }
-  if (screen === 'menu') for (const b of document.querySelectorAll('[data-game]')) b.querySelector('i').textContent = info.best[b.dataset.game] ? `Best ${info.best[b.dataset.game]}` : '';
+  if (screen === 'menu') for (const b of document.querySelectorAll('button[data-game]')) b.querySelector('i').textContent = info.best[b.dataset.game] ? `Best ${info.best[b.dataset.game]}` : '';
   draw();
 }
 function choose(name) {
@@ -27,21 +33,22 @@ function choose(name) {
   game = name; $('introTitle').textContent = Rules.TITLES[name]; $('rules').replaceChildren(...TEXT[name].rules.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   show('intro'); $('start').focus();
 }
-function menu() { show('menu'); document.querySelector(`[data-game=${game}]`).focus(); }
+function menu() { show('menu'); document.querySelector(`button[data-game=${game}]`).focus(); }
 async function start() {
   const st = await window.arcade.begin(game);
   if (!st) return;
   info = st; info.calm ||= matchMedia('(prefers-reduced-motion: reduce)').matches; sprites.clear();
   $('title').textContent = Rules.TITLES[game]; $('help').textContent = TEXT[game].help;
   sim = Rules.start(game); fx = []; trail = []; aiming = touch = null; mood = null; clock = 0;
-  show('play'); sim = Rules.start(game); resume();
+  show('play'); sim = Rules.start(game); Object.assign(hero, { x: 640, y: 250, dir: 1, at: 0 }); letGo(); resume();
 }
 function resume() { if (!playing()) return; body.classList.remove('paused', 'help'); $('helpButton').setAttribute('aria-expanded', 'false'); count = 1.8; last = performance.now(); view.focus(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); }
 function pause() {
   if (!playing() || paused()) return;
-  aiming = touch = null; body.classList.add('paused'); cancelAnimationFrame(raf); raf = 0; draw(); $('resume').focus();
+  letGo(); body.classList.add('paused'); cancelAnimationFrame(raf); raf = 0; draw(); $('resume').focus();
 }
 function stop() { if (!playing()) return; window.arcade.end(null); menu(); }
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 async function finish() {
   cancelAnimationFrame(raf); raf = 0;
   const r = Rules.result(sim), name = game, old = info.best[name] || 0, perfect = sim.best === 120, out = await window.arcade.end(r);
@@ -49,7 +56,8 @@ async function finish() {
   info.best = out.best;
   $('doneTitle').textContent = Rules.TITLES[name]; $('points').textContent = `${r.score} points`;
   $('best').textContent = r.score > old ? 'A new best score!' : `Best ${out.best[name]}`;
-  $('highlight').textContent = name === 'runner' ? `${r.metres === 600 ? 'You reached the portal' : `You ran ${r.metres} m`} with ${r.shards} ${r.shards === 1 ? 'shard' : 'shards'}.` : name === 'harvest' ? (r.caught ? `Best chain × ${r.chain}, with ${r.caught} of ${r.spawned} sparks caught.` : 'No sparks this time. Volt ate the leftovers.')
+  $('highlight').textContent = name === 'skybreaker' ? `${r.waves === 3 ? 'All three waves cleared' : r.waves ? `${r.waves} of 3 waves cleared` : 'Down in the first wave'}, with ${plural(r.drones, 'drone')} and ${plural(r.hoops, 'hoop')}.`
+    : name === 'guardian' ? `${r.saved} of 3 sites saved and ${plural(r.rescues, 'rescue')} completed.` : name === 'runner' ? `${r.metres === 600 ? 'You reached the portal' : `You ran ${r.metres} m`} with ${r.shards} ${r.shards === 1 ? 'shard' : 'shards'}.` : name === 'harvest' ? (r.caught ? `Best chain × ${r.chain}, with ${r.caught} of ${r.spawned} sparks caught.` : 'No sparks this time. Volt ate the leftovers.')
     : perfect ? 'You made a perfect throw: hoop, star and catch.' : r.hoops ? `${r.hoops} clean ${r.hoops === 1 ? 'hoop' : 'hoops'} and ${r.catches} of 5 caught.` : r.catches ? `Volt caught ${r.catches} of 5.` : 'No catches this time. Try a higher arc.';
   show('done'); $('again').focus();
 }
@@ -61,6 +69,7 @@ function frame(now) {
   if (count > 0) count -= dt;
   else {
     if (touch && (touch.held += dt) > 0.09) { touch = null; Rules.jump(sim); }      // a short wait tells a tap from a swipe
+    if (sim.in) { sim.in.x = keys.has('ArrowRight') - keys.has('ArrowLeft'); sim.in.y = keys.has('ArrowDown') - keys.has('ArrowUp'); sim.in.fire = firing || keys.has(' ') || $('auto').checked; }
     Rules.advance(sim, dt); clock += dt;
     if (sim.game === 'thunderball' && sim.phase === 'fly') { trail.push([sim.ball.x, sim.ball.y]); if (trail.length > 18) trail.shift(); }
     for (const e of sim.events.splice(0)) event(e);
@@ -76,6 +85,8 @@ const color = () => Storm.COLORS[info.look.form] || '#5bf3ff';
 function event(e) {
   const b = sim.ball, C = color(), at = b && [b.x, b.y];
   if (sim.game === 'runner') return runnerEvent(e);
+  if (sim.game === 'skybreaker') return skyEvent(e);
+  if (sim.game === 'guardian') return guardEvent(e);
   if (e === 'throw') { trail = []; window.arcade.sfx('chirp'); }
   else if (e === 'hoop') { say('Hoop +60', at[0], at[1] - 70); add(0.6, (a) => k.ring(at[0], at[1], a, '#ffd76a', 110)); window.arcade.sfx('boing'); }
   else if (e === 'star') { say('Star +20', sim.star.x, sim.star.y - 40, '#ffd76a'); add(0.6, (a) => k.pop(sim.star.x, sim.star.y, a, '#ffbc45')); }
@@ -100,6 +111,27 @@ function runnerEvent(e) {
   else if (e === 'rescue') { say('Rescued', RX, 520, '#ffd76a'); put(0.8, (a) => { k.ring(RX, 600, a, '#ffd76a', 160, 0.4); k.pop(RX, 600, a, '#ffd76a'); }); window.arcade.sfx('fanfare'); }
   else if (e === 'fall') { say(sim.tries ? `${sim.tries} ${sim.tries === 1 ? 'try' : 'tries'} left` : 'Out of tries', RX + 80, 480, '#ff9aa5'); window.arcade.sfx('thump'); }
   else if (e === 'won') { window.arcade.sfx('fanfare'); put(1.3, (a) => { k.ring(RX, y - 80, a, C, 190); k.pop(RX, y - 80, a - 0.1, '#ffd76a'); }); }
+}
+function skyEvent(e) {
+  const C = color(), [x, y, q] = e.x === undefined ? [sim.x, sim.y, 1] : Rules.project(e.x, e.y, e.z || 0);
+  if (e.type === 'hoop') { say('Hoop +30', x, y - 90); add(0.6, (a) => k.ring(x, y, a, '#ffd76a', 170)); window.arcade.sfx('boing'); }
+  else if (e.type === 'hit') add(0.25, (a) => k.glow(x, y, 120 * q, '#fffdf2', 1 - a / 0.25));
+  else if (e.type === 'drone') { say('Drone +100', x, y - 60, '#ffd76a'); add(0.7, (a) => { k.pop(x, y, a, '#ffae17'); k.ring(x, y, a, C, 110); }); window.arcade.sfx('zap'); }
+  else if (e.type === 'hurt') { say(sim.hull ? `${plural(sim.hull, 'hit')} left` : 'Down', x, y - 90, '#ff9aa5'); add(0.7, (a) => { k.pop(x, y, a, '#ff416b'); k.ring(x, y, a, '#ff416b', 130); }); window.arcade.sfx('thump'); }
+  else if (e.type === 'dodge') window.arcade.sfx('squeak');
+  else if (e.type === 'clear') { add(2.4, (a) => label(`Wave ${sim.waves} clear`, 640, 250, 52, '#fff2d3', 1 - ease(1.9, 2.4, a))); window.arcade.sfx('fanfare'); }
+  else if (e.type === 'won') {                                                     // the last drone becomes a constellation
+    window.arcade.sfx('fanfare'); const star = Array.from({ length: 9 }, (_, j) => [420 + 55 * j + 30 * rand(j), 250 + 90 * sin(j * 1.9)]);
+    add(3, (a) => { const p = ease(0.1, 1.1, a), out = 1 - ease(2.5, 3, a), at = star.map(([u2, v]) => [mix(x, u2, p), mix(y, v, p)]); g.save(); g.globalAlpha *= out * ease(0.9, 1.5, a); g.strokeStyle = '#bfe9ff'; g.lineWidth = 2; g.beginPath(); at.forEach((s) => g.lineTo(...s)); g.stroke(); g.restore(); at.forEach(([u2, v], j) => k.glow(u2, v, 24 + 8 * sin(a * 5 + j), j % 3 ? '#ffd76a' : C, out)); label('Sky cleared', 640, 440, 52, '#fff2d3', out * ease(0.6, 1, a)); });
+  }
+}
+function guardEvent(e) {
+  const C = color(), [, x, y] = PG.sites[e.site] || [0, e.x, e.y];
+  if (e.type === 'warn') window.arcade.sfx('chirp');
+  else if (e.type === 'guarded') { say('Guarded +50', x, y - 80, '#7bfaf2'); add(0.5, (a) => { k.bolt(x - 260, 105, x, y - 20, 6, '#dff6ff', 1 - a / 0.5, 3); k.ring(x, y, a, C, 130); }); window.arcade.sfx('zap'); }
+  else if (e.type === 'struck') { say('Missed', x, y - 80, '#ff9aa5'); add(0.6, (a) => { k.bolt(x - 260, 105, x, y, 8, '#ffd0d6', 1 - a / 0.6, 5); k.pop(x, y, a, '#ff416b'); }); window.arcade.sfx('thump'); }
+  else if (e.type === 'rescued') { say('Rescued +25', x, y - 60, '#ffd76a'); add(0.6, (a) => k.pop(x, y, a, '#ffd76a')); window.arcade.sfx(e.kind === 'goose' ? 'squeak' : 'boing'); }
+  else if (e.type === 'held') { window.arcade.sfx('fanfare'); add(1.3, (a) => label('The harbour is safe', 640, 330, 52, '#fff2d3', 1 - ease(1, 1.3, a))); }
 }
 /** A perfect catch looks different for each form. It never changes the score. */
 function flourish(x, y) {
@@ -191,12 +223,63 @@ function drawRunner() {
   }
   stats(`${Rules.metres(s)} m   •   ${s.got} ${s.got === 1 ? 'shard' : 'shards'}   •   ${s.tries} ${s.tries === 1 ? 'try' : 'tries'}${s.rescue ? ' + rescue' : ''}`);
 }
+/** Everything in the air, farthest first; what has passed him is drawn over him. */
+function drawSkybreaker() {
+  const s = sim, C = color(), draws = [];
+  if (!info.calm) { g.strokeStyle = '#a9c8ff'; g.lineWidth = 1.5; for (let j = 0; j < 26; j++) { const q = (rand(j) + clock * 0.55) % 1, b = 2 * PI * rand(j + 50), r = 120 + 900 * q * q, r2 = r + 90 * q; g.globalAlpha = 0.3 * q; g.beginPath(); g.moveTo(SK.van[0] + r * cos(b), SK.van[1] + r * 0.6 * sin(b)); g.lineTo(SK.van[0] + r2 * cos(b), SK.van[1] + r2 * 0.6 * sin(b)); g.stroke(); } g.globalAlpha = 1; }
+  const warn = (x, y, left, r) => { const p = clamp(left / SK.warn, 0, 1); g.save(); g.lineWidth = 4; g.strokeStyle = '#ff6a4d'; g.globalAlpha = 0.95; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.lineWidth = 3; g.globalAlpha = 0.6; g.beginPath(); g.arc(x, y, r * (1 + 1.1 * p), 0, 7); g.stroke(); g.restore(); };
+  for (const o of s.objs) draws.push([o.z, () => {
+    const [x, y, q] = Rules.project(o.x, o.y, o.z), a = ease(0, 0.35, o.age) * (o.z < 0 ? 1 + o.z / 0.12 : 1);
+    if (o.kind === 'hoop') return prop('hoop', x, y, 300 * q, 0, a);
+    const locked = Math.hypot(o.x - s.x, o.y - s.y) < SK.aim && o.z > 0;
+    prop('drone', x, y + (info.calm ? 0 : 5 * q * sin(o.age * 7)), 300 * q, 0, a);
+    if (o.z > 0) { g.save(); g.globalAlpha = 0.9 * a; g.strokeStyle = locked ? '#7bfaf2' : '#ffb36b'; g.lineWidth = locked ? 4 : 2; g.beginPath(); g.arc(x, y, 165 * q, 0, 7); g.stroke(); for (let j = 0; j < 3; j++) { g.fillStyle = j < o.hp ? '#ffd76a' : '#39435c'; g.fillRect(x - 25 + 18 * j, y + 175 * q + 6, 14, 6); } g.restore(); }
+    if (!o.holds && o.z > 0 && o.z * SK.ramTime < SK.warn) warn(o.x, o.y, o.z * SK.ramTime, 78);
+  }]);
+  for (const q of s.shots) draws.push([q.z, () => { const [x, y, z] = Rules.project(q.x, q.y, q.z); k.glow(x, y, 60 * z, C); k.glow(x, y, 24 * z, '#fffdf2'); }]);
+  draws.push([0, () => {
+    if (s.phase === 'end' && !s.hull) { g.save(); g.globalAlpha *= clamp(s.wait, 0, 1); volt(s.x, s.y + 62 + 160 * (1.3 - s.wait), 41, 1, 1.9); g.restore(); return; }
+    if (s.phase === 'play') { const [x, y] = Rules.project(s.x, s.y, SK.hold); g.save(); g.strokeStyle = C; g.globalAlpha = 0.75; g.lineWidth = 2.5; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + 7 * a, y + 7 * b); g.lineTo(x + 18 * a, y + 18 * b); } g.stroke(); g.restore(); }      // where his shots go
+    if (s.dodge > 0) for (const d of [-44, 44]) { g.save(); g.globalAlpha *= 0.35; volt(s.x + d, s.y + 62, 17, 1, 1.9); g.restore(); }
+    g.save(); g.globalAlpha *= s.dodge > 0 ? 0.5 : s.grace > 0 ? (info.calm ? 0.6 : 0.65 + 0.3 * sin(clock * 24)) : 1; volt(s.x, s.y + 62, 17, 1, 1.9); g.restore();
+  }]);
+  draws.sort((a, b) => b[0] - a[0]).forEach((d) => d[1]());
+  for (const b of s.bolts) { const p = b.age / SK.warn, [x0, y0, q] = Rules.project(b.sx, b.sy, SK.hold), x = mix(x0, b.x, p * p), y = mix(y0, b.y, p * p); warn(b.x, b.y, SK.warn - b.age, 44); k.glow(x, y, mix(60 * q, 74, p * p), '#ff416b'); k.glow(x, y, mix(24 * q, 30, p * p), '#ffe3d0'); }
+  for (let j = 0; j < SK.hull; j++) prop('heart', 62 + 46 * j, 142, 50, 0, j < s.hull ? 1 : 0.2);
+  $('dodge').classList.toggle('wait', s.cool > 0);
+  stats(`Wave ${s.wave} / ${SK.waves}   •   ${s.hull} ${s.hull === 1 ? 'hit' : 'hits'} left   •   ${s.score} pts`);
+}
+function drawGuardian() {
+  const s = sim, C = color(), left = max(0, Math.ceil(PG.length - s.t));
+  g.fillStyle = '#060a22'; g.globalAlpha = 0.34; g.fillRect(0, 0, 1280, 720); g.globalAlpha = 1;                        // the storm
+  PG.sites.forEach(([name, x, y], i) => {
+    const w = s.warns.find((o) => o.site === i), up = s.shield?.site === i;
+    if (!s.safe[i]) { g.save(); const m = g.createRadialGradient(x, y, 20, x, y, 130); m.addColorStop(0, '#04060fe6'); m.addColorStop(1, '#04060f00'); g.fillStyle = m; g.fillRect(x - 130, y - 130, 260, 260); g.restore(); label(`${name} closed`, x, y + 8, 22, '#ff9aa5'); return; }
+    label(`${i + 1}  ${name}`, x, y + 96, 20, w ? '#fff2d3' : '#cbd7ee', w || up ? 1 : 0.85);
+    if (w) {
+      const rest = PG.warn - w.age, now = rest <= PG.shield, c = now ? '#7bfaf2' : '#ffb36b';
+      g.save(); g.lineWidth = 5; g.strokeStyle = c; g.beginPath(); g.arc(x, y, 70, 0, 7); g.stroke(); g.lineWidth = 9; g.beginPath(); g.arc(x, y, 82, -PI / 2, -PI / 2 + 2 * PI * rest / PG.warn); g.stroke(); g.restore();
+      if (!up) label(now ? 'Now' : 'Wait', x, y + 9, 28, c);
+    }
+    if (up) { k.glow(x, y, 120, C, 0.5); prop('shield', x, y, 118 * (0.8 + 0.2 * ease(0, 0.12, PG.shield - s.shield.left))); g.save(); g.strokeStyle = C; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 60, -PI / 2, -PI / 2 + 2 * PI * s.shield.left / PG.shield); g.stroke(); g.restore(); }
+  });
+  if (s.lost) { const { kind, x, y, age } = s.lost, a = ease(0, 0.2, age) * (1 - ease(PG.stay - 0.25, PG.stay, age)); k.glow(x, y, 90, '#ffd76a', 0.6 * a); prop(kind, x, y + (info.calm ? 0 : 5 * sin(clock * 6)), kind === 'boat' ? 110 : 84, 0, a); label('R', x, y - 56, 24, '#ffd76a', a); }
+  const go = s.going, spot2 = go ? [go.x, go.y - 40] : [[560, 330], [980, 440], [1040, 260]][s.place], q = go ? ease(0, PG.rescue * 0.8, go.age) : 1;
+  const near = go ? q : 1 - Math.exp(-8 * (clock - hero.at)), fx2 = mix(hero.x, spot2[0], near), fy = mix(hero.y, spot2[1], near); hero.at = clock;
+  if (Math.abs(fx2 - hero.x) > 1.5) hero.dir = fx2 > hero.x ? 1 : -1; else if (!go) hero.dir = PG.sites[s.place][1] > hero.x ? 1 : -1;
+  hero.x = fx2; hero.y = fy;
+  if (go) prop(go.kind, go.x, go.y, go.kind === 'boat' ? 110 : 84);
+  volt(hero.x, hero.y + 62 + (info.calm ? 0 : 7 * sin(clock * 2.4)), go ? 17 : 18, hero.dir, 1.9);
+  stats(`00:${String(left).padStart(2, '0')}   •   ${Rules.saved(s)} / 3 safe   •   ${s.score} pts`);
+}
 function draw() {
   const d = u * devicePixelRatio;
   g.setTransform(d, 0, 0, d, 0, 0); g.globalAlpha = 1;
-  if (!scene && art.night.complete) {                                            // scaled once per window size, not once per frame
+  const place = playing() && sim?.game === 'guardian' ? art.harbour : art.night;
+  if (sceneOf !== place) scene = wide = null;
+  if (!scene && place.complete) {                                            // scaled once per window size, not once per frame
     scene = Object.assign(document.createElement('canvas'), { width: view.width, height: view.height });
-    const c = scene.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(art.night, 0, 0, scene.width, scene.height);
+    const c = scene.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(place, 0, 0, scene.width, scene.height); sceneOf = place;
   }
   if (scene) {
     if (sim?.game === 'runner' && !info.calm) {
@@ -210,7 +293,7 @@ function draw() {
   }
   if (!playing() || !sim) return;
   k = Storm.kit(g, color(), info.calm ? 0.35 : 0.8, 1 / d);
-  ({ harvest: drawHarvest, runner: drawRunner }[sim.game] || drawThunderball)();
+  ({ harvest: drawHarvest, runner: drawRunner, skybreaker: drawSkybreaker, guardian: drawGuardian }[sim.game] || drawThunderball)();
   for (const e of fx) e.paint(e.age);
   if (count > 0 && !paused()) label(String(Math.ceil(count / 0.6)), 640, 390, 120, '#fff2d3');
 }
@@ -228,19 +311,26 @@ const steer = (e) => { const a = Rules.aimAt(...spot(e)); aiming = { ok: !!a }; 
 view.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || !live()) return;
   view.focus();
-  if (sim.game === 'runner') touch = { held: 0, y: spot(e)[1] };
+  if (sim.in) { view.setPointerCapture(e.pointerId); aiming = { id: e.pointerId }; sim.in.goal = spot(e); }
+  else if (sim.game === 'guardian') Rules.select(sim, ...spot(e), max(PG.r, 28 / u));
+  else if (sim.game === 'runner') touch = { held: 0, y: spot(e)[1] };
   else if (sim.game === 'harvest') Rules.tap(sim, ...spot(e), max(SH.r, 28 / u));
   else if (sim.phase === 'aim') { view.setPointerCapture(e.pointerId); steer(e); }
 });
-view.addEventListener('pointermove', (e) => { if (!live()) return; if (touch && spot(e)[1] - touch.y > 24) { touch = null; Rules.dive(sim); } if (sim.game === 'harvest') sim.pointer = spot(e); else if (aiming && sim.phase === 'aim') steer(e); });
-view.addEventListener('pointerup', (e) => { if (e.button === 0 && touch && live()) { touch = null; Rules.jump(sim); } if (e.button === 0 && aiming && live()) { const ok = aiming.ok; aiming = null; if (ok) Rules.launch(sim); } });
-view.addEventListener('pointercancel', () => { aiming = touch = null; });
-view.addEventListener('mousedown', (e) => { if (e.button === 2) aiming = null; });
-addEventListener('contextmenu', (e) => { e.preventDefault(); aiming = null; });
+view.addEventListener('pointermove', (e) => { if (!live()) return; if (touch && spot(e)[1] - touch.y > 24) { touch = null; Rules.dive(sim); } if (sim.in) { if (aiming?.id === e.pointerId) sim.in.goal = spot(e); } else if (sim.game === 'harvest') sim.pointer = spot(e); else if (aiming && sim.phase === 'aim') steer(e); });
+view.addEventListener('pointerup', (e) => { if (sim?.in) { if (aiming?.id === e.pointerId) { aiming = null; sim.in.goal = null; } return; } if (e.button === 0 && touch && live()) { touch = null; Rules.jump(sim); } if (e.button === 0 && aiming && live()) { const ok = aiming.ok; aiming = null; if (ok) Rules.launch(sim); } });
+view.addEventListener('pointercancel', () => { aiming = touch = null; if (sim?.in) sim.in.goal = null; });
+view.addEventListener('mousedown', (e) => { if (e.button === 2 && !sim?.in) aiming = null; });
+addEventListener('contextmenu', (e) => { e.preventDefault(); if (!sim?.in) aiming = null; });
 addEventListener('keydown', (e) => {
   if (!playing()) { if (e.key === 'Escape' && body.dataset.screen !== 'menu') menu(); return; }
-  if (e.key === 'Escape') { if (aiming) aiming = null; else if (paused()) resume(); else pause(); return; }
+  if (e.key === 'Escape') { if (aiming && !sim.in) aiming = null; else if (paused()) resume(); else pause(); return; }
   if (!live() || e.target.closest?.('button')) return;
+  if (sim.in) {
+    if (e.key.startsWith('Arrow') || e.key === ' ') { e.preventDefault(); keys.add(e.key); } else if (e.key === 'Shift' && !e.repeat) Rules.evade(sim);
+    return;
+  }
+  if (sim.game === 'guardian') { if (!e.repeat) { if ('123'.includes(e.key)) Rules.guard(sim, e.key - 1); else if (e.key.toLowerCase() === 'r') Rules.rescue(sim); } return; }
   const dir = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
   if (dir) {
     e.preventDefault();
@@ -253,7 +343,12 @@ addEventListener('keydown', (e) => {
     else if (sim.game === 'harvest') { const o = Rules.picked(sim); if (o) { Rules.collect(sim, o); Rules.cycle(sim, 1); } } else if (!aiming) Rules.launch(sim);
   }
 });
-for (const b of document.querySelectorAll('[data-game]')) b.addEventListener('click', () => choose(b.dataset.game));
+addEventListener('keyup', (e) => keys.delete(e.key));
+$('act').addEventListener('mousedown', (e) => e.preventDefault());                    // the keyboard stays with the game
+$('fire').addEventListener('pointerdown', (e) => { if (e.button === 0 && live()) { firing = true; $('fire').setPointerCapture(e.pointerId); } });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(n, () => { firing = false; });
+$('dodge').addEventListener('pointerdown', (e) => { if (e.button === 0 && live()) Rules.evade(sim); });
+for (const b of document.querySelectorAll('button[data-game]')) b.addEventListener('click', () => choose(b.dataset.game));
 for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', menu);
 $('start').addEventListener('click', start); $('again').addEventListener('click', start);
 $('pause').addEventListener('click', pause); $('resume').addEventListener('click', resume);
