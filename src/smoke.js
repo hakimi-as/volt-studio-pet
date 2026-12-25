@@ -143,8 +143,8 @@ async function stunts(x) {
   await home();
 }
 
-/** Thunderball and Storm Harvest in their real window, played with real mouse and key events. VOLT_SMOKE=arcade runs only this. */
-async function arcade(x) {
+/** Hands on the arena window: real mouse and key events, and what it shows. */
+function arenaTools(x) {
   const { main } = x, d = x.progress.data, A = x.arcade, labels = (m) => m.items.map((i) => i.label);
   const js = (s) => A.win.webContents.executeJavaScript(s), text = (id) => js(`document.getElementById('${id}').textContent`), screenIs = (n) => until(() => js(`document.body.dataset.screen === '${n}'`), 4000);
   const key = async (keyCode) => { for (const type of keyCode === 'Enter' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) A.win.webContents.sendInputEvent({ type, keyCode }); await wait(40); };
@@ -153,6 +153,62 @@ async function arcade(x) {
   const press = (id) => js(`document.getElementById('${id}').click()`), ready = () => until(() => js('__arena.sim && __arena.count <= 0 && !__arena.paused'), 5000);
   const stats = () => [d.stats.games, d.stats.fetches, d.stats.sparks, d.stats.wishes].join();
   const play = async (n) => { x.petMenu().items.find((i) => i.label === 'Games').submenu.items[n].click(); await until(() => A.win && !A.win.webContents.isLoading(), 6000); A.win.focus(); await screenIs('intro'); };
+  return { main, d, A, labels, js, text, screenIs, key, at, mouse, press, ready, stats, play };
+}
+
+/** Skybreaker and Pebblewick Guardian, played the same way. VOLT_SMOKE=arcade2 runs only this. */
+async function arcade2(x) {
+  const { main, d, A, js, text, screenIs, key, at, mouse, press, ready, stats, play } = arenaTools(x);
+  const limit = require('electron').powerMonitor.isOnBatteryPower() ? 60 : 30, send = (type, keyCode) => A.win.webContents.sendInputEvent({ type, keyCode });
+  const p95 = () => js("new Promise((ok) => { const v = []; let p = performance.now(); const f = (n) => { v.push(n - p); p = n; v.length < 90 ? requestAnimationFrame(f) : ok(v.slice(5).sort((a, b) => a - b)[80]); }; requestAnimationFrame(f); })");
+
+  await play(3); check('Skybreaker shows its instructions first', await text('introTitle') === 'Skybreaker' && !A.playing); await capture(A.win, 'sky-intro');
+  await key('Enter'); await ready();
+  const x0 = await js('__arena.sim.x'); send('keyDown', 'Right'); await wait(300); const x1 = await js('__arena.sim.x'); send('keyUp', 'Right'); await wait(60); const x2 = await js('__arena.sim.x'); await wait(150);
+  check('arrows steer while held and stop when released', x1 > x0 + 80 && await js('__arena.sim.x') === x2, [x0, x1, x2].join());
+  await mouse('mouseDown', 300, 300); await until(() => js('Math.hypot(__arena.sim.x - 300, __arena.sim.y - 300) < 1'), 2500); const dragged = await js('[__arena.sim.x, __arena.sim.y].map(Math.round).join()'); await mouse('mouseUp', 300, 300);
+  check('dragging steers him to the pointer', dragged === '300,300', dragged);
+  send('keyDown', 'Space'); await wait(400); const shots = await js('__arena.sim.shots.length'); send('keyUp', 'Space');
+  check('holding Space fires', shots >= 2, String(shots));
+  send('keyDown', 'Shift'); send('keyUp', 'Shift'); await wait(40); check('Shift dodges', await js('__arena.sim.cool > 2'));
+  const b = await js("(() => { const r = document.getElementById('fire').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), h: r.height }; })()");
+  await js("__arena.sim.shots = []; void 0"); await wait(450);
+  A.win.webContents.sendInputEvent({ type: 'mouseDown', x: b.x, y: b.y, button: 'left', clickCount: 1 }); await wait(400); const byButton = await js('__arena.sim.shots.length'); A.win.webContents.sendInputEvent({ type: 'mouseUp', x: b.x, y: b.y, button: 'left', clickCount: 1 }); await wait(500);
+  check('the Fire button fires only while held, and leaves the keyboard with the game', byButton >= 1 && b.h >= 36 && await js("!__arena.sim.shots.length && document.activeElement.id === 'view'"), JSON.stringify([byButton, b.h]));
+  send('keyDown', 'Left'); await wait(50); await key('Escape'); const held = await js('[__arena.paused, __arena.sim.t].join()'); await wait(250); const still = await js('[__arena.paused, __arena.sim.t].join()'); send('keyUp', 'Left'); await key('Escape'); await ready(); const a0 = await js('__arena.sim.x'); await wait(150);
+  check('pausing freezes the flight and lets go of held keys', held === still && held.startsWith('true') && a0 === await js('__arena.sim.x'), held);
+  await until(() => js("__arena.sim.objs.some((o) => o.z < 0.25 && o.z > 0)"), 6000); await capture(A.win, 'sky-hoops');
+  await js('Object.assign(__arena.sim, { wave: 2, waves: 1, w: 0, next: 0, hoop: 0.1, objs: [], hull: 3 }); void 0'); await until(() => js("__arena.sim.objs.some((o) => o.kind === 'drone' && o.z < 0.22)"), 6000); await capture(A.win, 'sky-ram');
+  await js('Object.assign(__arena.sim, { wave: 3, waves: 2, w: 0, next: 0, hoop: 0.1, objs: [], hull: 3 }); void 0'); const fps = p95(); await until(() => js('__arena.sim.bolts.length > 1 && __arena.sim.bolts[0].age > 0.5'), 9000); await capture(A.win, 'sky-volley');
+  const pace = await fps, cost = await js('__arena.cost()'), games = d.stats.games;
+  await js('Object.assign(__arena.sim, { hull: 3, grace: 5, w: 19.9 }); void 0'); await wait(1900); await capture(A.win, 'sky-won'); await screenIs('done'); await wait(100); await capture(A.win, 'sky-done');
+  check('three waves end the flight with one saved result', /All three waves/.test(await text('highlight')) && d.stats.games === games + 1 && d.best.skybreaker === Number((await text('points')).split(' ')[0]) && main.win.isVisible(), JSON.stringify([await text('highlight'), d.best]));
+  await press('again'); await ready(); await js('__arena.sim.hull = 1; __arena.sim.bolts.push({ x: __arena.sim.x, y: __arena.sim.y, sx: 640, sy: 300, age: 0.5 }); void 0'); await screenIs('done');
+  check('the last hit ends the flight', /Down in the first wave/.test(await text('highlight')), await text('highlight'));
+  check('Skybreaker keeps a steady frame rate', pace < limit && cost < 8, `p95 ${pace.toFixed(1)} ms between frames, ${cost.toFixed(1)} ms to draw one`);
+  await js("document.querySelector('#done [data-back]').click()"); await wait(200); await capture(A.win, 'arcade-menu-five');
+  check('Games lists all five without scrolling', await js("document.querySelectorAll('#cards button').length === 5 && document.getElementById('menu').scrollHeight <= document.getElementById('menu').clientHeight && document.activeElement.dataset.game === 'skybreaker'"));
+
+  await play(4); await capture(A.win, 'guard-intro'); await key('Enter'); await ready();
+  const site = async () => { await until(() => js('__arena.sim.warns[0]?.age > 0.85 && !__arena.sim.shield'), 12000); return js('__arena.sim.warns[0]?.site'); };
+  const i = await site(); await key(String(i + 1)); await wait(150); await capture(A.win, 'guard-shield'); await until(() => js('__arena.sim.guards === 1'), 3000);
+  check('a number key shields the warned site', await js('__arena.sim.guards === 1 && __arena.sim.score === 50'));
+  await until(() => js('Boolean(__arena.sim.lost?.age > 0.2)'), 9000); await capture(A.win, 'guard-stranded'); const l = await js('__arena.sim.lost'); if (l) { await mouse('mouseDown', l.x, l.y); await mouse('mouseUp', l.x, l.y); } await until(() => js('__arena.sim.rescues === 1'), 2000);
+  check('a click sends Volt on a rescue', await js('__arena.sim.rescues === 1'));
+  const [, X, Y] = await js(`Rules.PG.sites[${await site()}]`); await mouse('mouseDown', X, Y); await mouse('mouseUp', X, Y); const clicked = await js('Boolean(__arena.sim.shield)'); await until(() => js('__arena.sim.guards === 2'), 2500);
+  check('a click shields it too', clicked && await js('__arena.sim.guards === 2'));
+  await until(() => js('__arena.sim.safe.includes(false)'), 12000); await wait(200); await capture(A.win, 'guard-closed');
+  const size = A.win.getContentSize(); A.win.setContentSize(660, 372); await wait(250); const fit = await js("document.getElementById('stop').getBoundingClientRect().right <= document.getElementById('top').getBoundingClientRect().right"); check('every control fits a small window, long title included', fit); await capture(A.win, 'guard-small'); A.win.setContentSize(...size); await wait(150);
+  const pace2 = await p95(), cost2 = await js('__arena.cost()'), g0 = d.stats.games; await js('Object.assign(__arena.sim, { t: 44.9, plan: [], warns: [], lost: null, going: null }); void 0'); await screenIs('done'); await wait(100); await capture(A.win, 'guard-done');
+  check('a shift ends with the sites saved, once', /of 3 sites saved/.test(await text('highlight')) && d.stats.games === g0 + 1 && d.best.guardian >= 125, JSON.stringify([await text('highlight'), d.best]));
+  check('Pebblewick Guardian keeps a steady frame rate', pace2 < limit && cost2 < 8, `p95 ${pace2.toFixed(1)} ms between frames, ${cost2.toFixed(1)} ms to draw one`);
+  const end = stats(); await press('again'); await ready(); await press('stop'); check('stopping a shift awards nothing', await until(() => !A.playing && main.win.isVisible(), 2000) && stats() === end);
+  A.win.close(); await until(() => !A.win, 2000);
+}
+
+/** Thunderball and Storm Harvest in their real window, played with real mouse and key events. VOLT_SMOKE=arcade runs only this. */
+async function arcade(x) {
+  const { main, d, A, labels, js, text, screenIs, key, at, mouse, press, ready, stats, play } = arenaTools(x);
 
   // a laptop on battery slows its graphics chip to about 30 frames a second; the rules run in fixed steps either way
   const battery = require('electron').powerMonitor.isOnBatteryPower(), limit = battery ? 60 : 30;
@@ -235,7 +291,7 @@ async function run(x) {
   try {
     await until(() => x.pet && x.pet.isVisible());
     await wait(800);
-    const only = { powers, stunts, arcade }[process.env.VOLT_SMOKE];
+    const only = { powers, stunts, arcade, arcade2 }[process.env.VOLT_SMOKE];
     if (only) { await only(x); const bad = results.filter((r) => !r).length; console.log(bad ? `${bad} FAILED` : 'ALL PASS'); app.exit(bad ? 1 : 0); return; }
     const st = await x.pet.webContents.executeJavaScript('window.__volt.stats()');
     check('renderer runs VoltEngine in a sandbox', st.engine === 'object' && st.actions === 72 && st.opaque > 500, JSON.stringify({ engine: st.engine, opaque: st.opaque }));
@@ -365,7 +421,7 @@ async function run(x) {
     check('friend leaves cleanly', !x.buddy && brain.friend === null);
 
     // ---- games
-    if (process.env.VOLT_SMOKE !== 'rest') await arcade(x);
+    if (process.env.VOLT_SMOKE !== 'rest') { await arcade(x); await arcade2(x); }
 
     // ---- daily outfit
     const before = JSON.stringify(progress.look(progress.data.form));

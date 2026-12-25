@@ -1,9 +1,9 @@
 'use strict';
-/* Thunderball, Storm Harvest and Rift Runner: rules only, no drawing, no clocks. Shared by the arena window, main (validation) and the tests.
+/* Thunderball, Storm Harvest, Rift Runner, Skybreaker and Pebblewick Guardian: rules only, no drawing, no clocks. Shared by the arena window, main (validation) and the tests.
    Units are the 1280 x 720 layout. Every form plays by the same numbers. */
 (function (root, make) { const m = make(); if (typeof module === 'object' && module.exports) module.exports = m; else root.Rules = m; })(this, () => {
   const { sin, cos, PI, min, max, hypot, abs, floor: F } = Math, STEP = 1 / 120, clamp = (v, a, b) => max(a, min(b, v));
-  const TITLES = { thunderball: 'Thunderball', harvest: 'Storm Harvest', runner: 'Rift Runner' };
+  const TITLES = { thunderball: 'Thunderball', harvest: 'Storm Harvest', runner: 'Rift Runner', skybreaker: 'Skybreaker', guardian: 'Pebblewick Guardian' };
 
   // ------------------------------------------------------------------ Thunderball
   const TB = { throws: 5, g: 940, r: 34, vmin: 540, vmax: 1240, floor: 590, x: 145, y: 556, hoopX: 632, hoopR: 48, starR: 26, life: 4, rest: 1.25,
@@ -206,19 +206,160 @@
     }
   }
 
+  // ------------------------------------------------------------------ Skybreaker
+  /* Everything flies along depth z: 1 is far away, 0 is Volt's own plane. x and y are where it will be at z = 0, and hits are judged only there.
+     Shots go the other way, straight ahead of him, so lining up with a drone is how you aim. */
+  const SK = { van: [680, 289], deep: 4, area: [130, 175, 1150, 560], speed: 520, wave: 20, clear: 3, waves: 3, hull: 3, grace: 1, fire: 0.18, shot: 0.4, dodge: 0.28, cool: 2.4, warn: 0.9,
+    hoopTime: 2.6, hoopR: 72, ramTime: 3.4, ramR: 92, aim: 100, hold: 0.3, boltR: 62, volley: 2, lane: 145, gap: 145 };
+  /** Where a point of the flight space is drawn, and how large. */
+  const project = (x, y, z) => { const q = 1 / (1 + SK.deep * max(z, -0.14)); return [SK.van[0] + (x - SK.van[0]) * q, SK.van[1] + (y - SK.van[1]) * q, q]; };
+  function skybreaker(rand = Math.random) {
+    return { game: 'skybreaker', phase: 'play', t: 0, w: 0, wave: 1, waves: 0, x: 640, y: 440, hull: SK.hull, grace: 0, dodge: 0, cool: 0, gun: 0, score: 0, drones: 0, hoops: 0,
+      hoop: 0.3, next: 1, volley: 0, odd: false, objs: [], shots: [], bolts: [], in: { x: 0, y: 0, fire: false, goal: null }, events: [], rand };
+  }
+  const inArea = (x, y) => [clamp(x, SK.area[0], SK.area[2]), clamp(y, SK.area[1], SK.area[3])];
+  const near = (s, dx, dy) => inArea(s.x + dx * (2 * s.rand() - 1), s.y + dy * (2 * s.rand() - 1));
+  function evade(s) { if (s.phase === 'over' || s.phase === 'end' || s.cool > 0) return false; s.dodge = SK.dodge; s.cool = SK.cool; s.events.push({ type: 'dodge' }); return true; }
+  function hurt(s, x, y) {
+    if (s.dodge > 0 || s.grace > 0 || s.phase !== 'play') return;
+    s.hull--; s.grace = SK.grace; s.events.push({ type: 'hurt', x, y });
+    if (!s.hull) { s.phase = 'end'; s.wait = 1.3; s.events.push({ type: 'lost' }); }
+  }
+  /** One bolt at Volt, or a row across the sky with a gap he can reach in time. */
+  function fire(s, d) {
+    if ((s.odd = !s.odd)) s.bolts.push({ x: s.x, y: s.y, sx: d.x, sy: d.y, age: 0 });
+    else {
+      const g = clamp(s.x + 220 * (2 * s.rand() - 1), SK.area[0] + 60, SK.area[2] - 60);
+      for (let x = g + SK.gap; x <= SK.area[2] + 40; x += SK.lane) s.bolts.push({ x, y: s.y, sx: d.x, sy: d.y, age: 0 });
+      for (let x = g - SK.gap; x >= SK.area[0] - 40; x -= SK.lane) s.bolts.push({ x, y: s.y, sx: d.x, sy: d.y, age: 0 });
+    }
+    s.events.push({ type: 'volley' });
+  }
+  function sendIn(s) {
+    if (s.w >= s.hoop && s.w < SK.wave - SK.hoopTime - 0.2) { const [x, y] = near(s, 340, 170); s.objs.push({ kind: 'hoop', x, y, z: 1, age: 0 }); s.hoop = s.w + [2, 3.2, 5][s.wave - 1]; }
+    if (s.wave === 2 && s.w >= s.next && s.w < SK.wave - SK.ramTime - 0.2) { const [x, y] = near(s, 170, 90); s.objs.push({ kind: 'drone', x, y, z: 1, age: 0, hp: 3 }); s.next = s.w + 3; }
+    if (s.wave === 3) {                                                                     // one gunner at a time; the next comes when it is gone
+      const d = s.objs.find((o) => o.holds);
+      if (!d) { if (s.w >= s.next) { const [x, y] = near(s, 300, 120); s.objs.push({ kind: 'drone', x, y, x0: clamp(x, 280, 1000), z: 1, age: 0, hp: 3, holds: true }); s.volley = s.w + 1.2; } }
+      else { s.next = s.w + 1.2; if (s.w >= s.volley && s.w < SK.wave - SK.warn - 0.1) { fire(s, d); s.volley = s.w + SK.volley; } }
+    }
+  }
+  function stepSkybreaker(s, dt) {
+    if (s.phase === 'over') return;
+    s.t += dt;
+    if (s.phase === 'end') { if ((s.wait -= dt) <= 0) { s.phase = 'over'; s.events.push({ type: 'over' }); } return; }
+    for (const k of ['grace', 'dodge', 'cool', 'gun']) s[k] = max(0, s[k] - dt);
+    let { x: dx, y: dy, goal } = s.in, v = SK.speed * dt * (s.dodge > 0 ? 1.7 : 1);
+    if (!dx && !dy && goal) { dx = goal[0] - s.x; dy = goal[1] - s.y; v = min(v, hypot(dx, dy)); }
+    const l = hypot(dx, dy); if (l > 1e-6) [s.x, s.y] = inArea(s.x + dx / l * v, s.y + dy / l * v);
+    s.w += dt;
+    if (s.phase === 'clear') {
+      if (s.w >= SK.clear) { if (s.waves === SK.waves) { s.phase = 'over'; s.events.push({ type: 'over' }); return; } Object.assign(s, { phase: 'play', w: 0, wave: s.wave + 1, hoop: 0.3, next: 0.6 }); s.events.push({ type: 'wave' }); }
+    } else {
+      sendIn(s);
+      if (s.in.fire && s.gun <= 0) { s.gun = SK.fire; s.shots.push({ x: s.x, y: s.y, z: 0 }); s.events.push({ type: 'shot' }); }
+    }
+    for (const o of s.objs) {
+      const z0 = o.z; o.age += dt; o.z -= dt / (o.kind === 'hoop' ? SK.hoopTime : SK.ramTime) * (o.holds ? 3 : 1);
+      if (o.holds) { o.z = max(o.z, SK.hold); o.x = o.x0 + 130 * sin(o.age * 0.8); }
+      if (z0 > 0 && o.z <= 0) {
+        const off = hypot(o.x - s.x, o.y - s.y);
+        if (o.kind === 'drone') { if (off < SK.ramR) hurt(s, o.x, o.y); }
+        else if (off < SK.hoopR) { s.hoops++; s.score += 30; s.events.push({ type: 'hoop', x: o.x, y: o.y }); }
+      }
+    }
+    for (const q of s.shots) {
+      const z0 = q.z; q.z += dt / SK.shot;
+      const d = s.objs.filter((o) => o.kind === 'drone' && o.hp > 0 && o.z > 0 && q.z >= o.z && z0 < o.z + 0.03 && hypot(o.x - q.x, o.y - q.y) < SK.aim).sort((a, b) => a.z - b.z)[0];
+      if (!d) continue;
+      q.z = 9; s.events.push({ type: 'hit', x: d.x, y: d.y, z: d.z });
+      if (!--d.hp) { s.drones++; s.score += 100; s.events.push({ type: 'drone', x: d.x, y: d.y, z: d.z }); }
+    }
+    s.shots = s.shots.filter((q) => q.z < 1);
+    s.objs = s.objs.filter((o) => o.z > -0.12 && (o.kind === 'hoop' || o.hp > 0));
+    for (const b of s.bolts) if ((b.age += dt) >= SK.warn && hypot(b.x - s.x, b.y - s.y) < SK.boltR) hurt(s, b.x, b.y);
+    s.bolts = s.bolts.filter((b) => b.age < SK.warn);
+    if (s.phase === 'play' && s.w >= SK.wave) {
+      const d = s.objs.find((o) => o.holds); s.waves++; s.phase = 'clear'; s.w = 0; s.objs = []; s.bolts = []; s.shots = [];
+      s.events.push(s.waves === SK.waves ? { type: 'won', x: d ? d.x : 640, y: d ? d.y : 300, z: d ? d.z : SK.hold } : { type: 'clear' });
+    }
+  }
+
+  // ------------------------------------------------------------------ Pebblewick Guardian
+  const PG = { length: 45, warn: 1.8, shield: 1.1, rescue: 0.6, stay: 1.7, sites: [['Inn', 412, 408], ['Pier', 1120, 520], ['Lighthouse', 1212, 200]], stranded: [['goose', 700, 520], ['boat', 860, 568], ['goose', 250, 520], ['boat', 560, 568]], r: 78 };
+  /** The whole shift: strikes in groups, and a rescue in the quiet after each group. Which site is struck is decided when its warning starts. */
+  function shift(rand) {
+    const plan = [];
+    for (let next = 1, n = 0; ; n++) {
+      let last = 0;
+      for (let j = 0; j < [1, 2, 2][n] || (n > 2 && j < 3); j++) { if (next + PG.warn > PG.length - 0.5) return plan; plan.push({ t: next, kind: 'warn' }); last = next; next += 1.45 + 0.25 * rand(); }
+      last += PG.warn + 0.2;
+      if (last + PG.stay + PG.rescue > PG.length) return plan;
+      plan.push({ t: last, kind: 'rescue' }); next = last + PG.stay + PG.rescue + 0.1;
+    }
+  }
+  function guardian(rand = Math.random) {
+    return { game: 'guardian', phase: 'play', t: 0, score: 0, guards: 0, rescues: 0, safe: [true, true, true], warns: [], shield: null, lost: null, going: null, place: 0, prev: -1, plan: shift(rand), events: [], rand };
+  }
+  const saved = (s) => s.safe.filter(Boolean).length;
+  /** Raise the shield over a site that is under warning. One shield only: choosing another site moves it. */
+  function guard(s, i) {
+    if (s.phase !== 'play' || s.going || !s.safe[i] || !s.warns.some((w) => w.site === i)) return false;
+    s.shield = { site: i, left: PG.shield }; s.place = i; s.events.push({ type: 'shield', site: i });
+    return true;
+  }
+  function rescue(s) {
+    if (s.phase !== 'play' || s.going || !s.lost) return false;
+    s.going = { ...s.lost, age: 0 }; s.lost = null; s.events.push({ type: 'go' });
+    return true;
+  }
+  /** Pointer press: the nearest warning or stranded friend under it. */
+  function select(s, x, y, r = PG.r) {
+    const all = s.warns.map((w) => [hypot(PG.sites[w.site][1] - x, PG.sites[w.site][2] - y), () => guard(s, w.site)]);
+    if (s.lost) all.push([hypot(s.lost.x - x, s.lost.y - y), () => rescue(s)]);
+    const hit = all.filter((a) => a[0] <= r).sort((a, b) => a[0] - b[0])[0];
+    return !!hit && hit[1]();
+  }
+  function stepGuardian(s, dt) {
+    if (s.phase === 'over') return;
+    s.t += dt;
+    if (s.phase === 'end') { if ((s.wait -= dt) <= 0) { s.phase = 'over'; s.events.push({ type: 'over' }); } return; }
+    if (s.shield && (s.shield.left -= dt) <= 0) s.shield = null;
+    if (s.lost && (s.lost.age += dt) >= PG.stay) s.lost = null;
+    if (s.going && (s.going.age += dt) >= PG.rescue) { const { kind, x, y } = s.going; s.going = null; s.rescues++; s.score += 25; s.events.push({ type: 'rescued', kind, x, y }); }
+    while (s.plan.length && s.t >= s.plan[0].t) {
+      if (s.plan.shift().kind === 'rescue') { const [kind, x, y] = PG.stranded[F(s.rand() * PG.stranded.length)]; s.lost = { kind, x, y, age: 0 }; s.events.push({ type: 'stranded' }); continue; }
+      const up = [0, 1, 2].filter((i) => s.safe[i]), fresh = up.filter((i) => i !== s.prev && !s.warns.some((w) => w.site === i)), list = fresh.length ? fresh : up;
+      s.prev = list[F(s.rand() * list.length)]; s.warns.push({ site: s.prev, age: 0 }); s.events.push({ type: 'warn', site: s.prev });
+    }
+    for (const w of s.warns) w.age += dt;
+    while (s.warns.length && s.warns[0].age >= PG.warn) {
+      const { site } = s.warns.shift();
+      if (s.shield?.site === site) { s.shield = null; s.guards++; s.score += 50; s.events.push({ type: 'guarded', site }); }
+      else if (s.safe[site]) { s.safe[site] = false; s.warns = s.warns.filter((w) => w.site !== site); s.events.push({ type: 'struck', site }); }
+    }
+    if (!saved(s) || s.t >= PG.length) { s.phase = 'end'; s.wait = 1.3; s.shield = s.lost = null; s.warns = []; s.events.push({ type: saved(s) ? 'held' : 'fallen' }); }
+  }
+
   // ------------------------------------------------------------------ results: the only thing the arena window reports
   const int = (v, hi) => Number.isInteger(v) && v >= 0 && v <= hi;
-  function result(s) { return s.game === 'runner' ? { score: total(s), metres: metres(s), shards: s.got } : s.game === 'thunderball' ? { score: s.score, catches: s.catches, hoops: s.hoops, stars: s.stars } : { score: s.score, caught: s.caught, spawned: s.spawned, chain: s.best }; }
+  function result(s) {
+    if (s.game === 'skybreaker') return { score: s.score, drones: s.drones, hoops: s.hoops, waves: s.waves };
+    if (s.game === 'guardian') return { score: s.score, guards: s.guards, rescues: s.rescues, saved: saved(s) };
+    return s.game === 'runner' ? { score: total(s), metres: metres(s), shards: s.got } : s.game === 'thunderball' ? { score: s.score, catches: s.catches, hoops: s.hoops, stars: s.stars } : { score: s.score, caught: s.caught, spawned: s.spawned, chain: s.best };
+  }
   function clean(game, r) {
     if (!r || typeof r !== 'object') return null;
     if (game === 'thunderball') { const { score, catches, hoops, stars } = r; return [catches, hoops, stars].every((v) => int(v, 5)) && score === 40 * catches + 60 * hoops + 20 * stars ? { score, catches, hoops, stars } : null; }
     if (game === 'harvest') { const { score, caught, spawned, chain } = r; return int(spawned, 60) && int(caught, spawned) && int(chain, 5) && int(score, 50 * caught) && score % 10 === 0 ? { score, caught, spawned, chain } : null; }
     if (game === 'runner') { const { score, metres: m, shards } = r; return int(m, 600) && int(shards, 60) && score === m + 25 * shards ? { score, metres: m, shards } : null; }
+    if (game === 'skybreaker') { const { score, drones, hoops, waves } = r; return int(drones, 40) && int(hoops, 24) && int(waves, SK.waves) && score === 100 * drones + 30 * hoops ? { score, drones, hoops, waves } : null; }
+    if (game === 'guardian') { const { score, guards, rescues, saved: left } = r; return int(guards, 24) && int(rescues, 8) && int(left, 3) && score === 50 * guards + 25 * rescues ? { score, guards, rescues, saved: left } : null; }
     return null;
   }
-  const start = (game, rand) => ({ harvest, runner }[game] || thunderball)(rand);
+  const start = (game, rand) => ({ harvest, runner, skybreaker, guardian }[game] || thunderball)(rand);
   /** Long frames are cut into 1/120 s steps so a fast ball never skips the hoop. */
-  function advance(s, dt) { const f = { harvest: stepHarvest, runner: stepRunner }[s.game] || stepThunderball; for (let left = min(dt, 0.1); left > 1e-9; left -= STEP) f(s, min(STEP, left)); }
+  function advance(s, dt) { const f = { harvest: stepHarvest, runner: stepRunner, skybreaker: stepSkybreaker, guardian: stepGuardian }[s.game] || stepThunderball; for (let left = min(dt, 0.1); left > 1e-9; left -= STEP) f(s, min(STEP, left)); }
 
-  return { TITLES, TB, SH, RR, speed, airtime, metres, total, jump, dive, start, advance, result, clean, hoopY, aimAt, launch, preview, spawn, at, tap, cycle, picked, collect };
+  return { TITLES, TB, SH, RR, SK, PG, project, evade, saved, guard, rescue, select, speed, airtime, metres, total, jump, dive, start, advance, result, clean, hoopY, aimAt, launch, preview, spawn, at, tap, cycle, picked, collect };
 });

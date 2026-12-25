@@ -108,6 +108,9 @@ const ctx = {
     } else if (game === 'runner') {
       mainC.brain.perform(r.metres === 600 ? ['celebrate'] : ['laugh']);
       if (r.metres >= 100) care('game');                                                          // past the first checkpoint
+    } else if (game === 'skybreaker' || game === 'guardian') {
+      mainC.brain.perform((game === 'skybreaker' ? r.waves : r.saved) === 3 ? ['celebrate'] : ['laugh']);
+      if (r.score) care('game');
     } else {
       mainC.brain.perform(r.caught >= Math.max(5, r.spawned * 0.6) ? ['celebrate'] : ['laugh']);
       if (r.caught) { care('game'); note('sparks', r.caught); }
@@ -748,6 +751,8 @@ function gameItems() {
     { label: 'Thunderball…', click: () => arcade.open('thunderball') },
     { label: 'Storm Harvest…', click: () => arcade.open('harvest') },
     { label: 'Rift Runner…', click: () => arcade.open('runner') },
+    { label: 'Skybreaker…', click: () => arcade.open('skybreaker') },
+    { label: 'Pebblewick Guardian…', click: () => arcade.open('guardian') },
   ];
 }
 /** A running game is stopped from the top of the menu, not from inside Games. */

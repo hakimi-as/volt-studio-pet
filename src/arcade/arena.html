@@ -19,18 +19,23 @@
   </header>
   <p id="help" class="plate"></p>
 
+  <div id="act"><button id="dodge" type="button" tabindex="-1">Dodge</button><button id="fire" class="red" type="button" tabindex="-1">Fire</button></div>
+
   <section id="menu" class="panel wide">
     <h1>Games</h1>
     <div id="cards">
       <button type="button" data-game="thunderball"><img src="../../assets/stormbound/ball.png" alt=""><span><b>Thunderball</b><small>Throw through the moving hoop to Volt</small><i></i></span></button>
       <button type="button" data-game="harvest"><img src="../../assets/stormbound/spark.png" alt=""><span><b>Storm Harvest</b><small>Chain sparks and dodge the mines</small><i></i></span></button>
       <button type="button" data-game="runner"><img src="../../assets/stormbound/portal.png" alt=""><span><b>Rift Runner</b><small>Leap the islands to the portal</small><i></i></span></button>
+      <button type="button" data-game="skybreaker"><img src="../../assets/stormbound/drone.png" alt=""><span><b>Skybreaker</b><small>Fly the hoops and clear the drones</small><i></i></span></button>
+      <button type="button" data-game="guardian"><img src="../../assets/stormbound/shield.png" alt=""><span><b>Pebblewick Guardian</b><small>Shield the harbour from the storm</small><i></i></span></button>
     </div>
   </section>
 
   <section id="intro" class="panel">
     <h1 id="introTitle"></h1>
     <ul id="rules"></ul>
+    <label id="autoRow"><input id="auto" type="checkbox"> Fire by itself</label>
     <div class="row"><button id="start" type="button">Start</button><button class="quiet" data-back type="button">Back to Games</button></div>
   </section>
 

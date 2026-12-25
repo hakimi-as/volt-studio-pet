@@ -1,5 +1,5 @@
 'use strict';
-// The arcade window (Thunderball, Storm Harvest, Rift Runner). It is an ordinary focusable window: it owns every click inside it and nothing outside it.
+// The arcade window (Thunderball, Storm Harvest, Rift Runner, Skybreaker, Pebblewick Guardian). It is an ordinary focusable window: it owns every click inside it and nothing outside it.
 // The window plays; main only learns that a round started, and gets one result to check when it is completed.
 const { BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');

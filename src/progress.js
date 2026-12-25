@@ -130,7 +130,7 @@ function defaults(wardrobe) {
     diary: {},                  // 'YYYY-MM-DD' -> { stat: count }
     tricks: {},                 // trick -> practice/uses
     treasures: {},              // name -> count
-    best: { thunderball: 0, harvest: 0, runner: 0 },      // arcade scores
+    best: { thunderball: 0, harvest: 0, runner: 0, skybreaker: 0, guardian: 0 },      // arcade scores
     events: { newYear: null, hatch: null, snow: null },
     lanternwatch: lanternDefaults(),       // optional expansion; everything starts off
   };
