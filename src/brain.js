@@ -171,6 +171,13 @@ class Brain {
     return true;
   }
 
+  /** Somebody needs the spot he stands on: fly to `other`, or climb down when there is none. */
+  giveWay(other) {
+    if (this.mode !== 'ground' || this.surfaceId === null || this.sleeping) return false;
+    this._interrupt([step('look_back'), ...(other ? this._b_perch(other) : this._b_hopdown())]);
+    return true;
+  }
+
   /** Developer picker: loops play 3 cycles, one-shots once, in place. */
   preview(name) {
     if (!this.clips[name] || ['drag', 'fall', 'script'].includes(this.mode)) return false;
@@ -486,15 +493,15 @@ class Brain {
     return [step(name, { dur: this.clips[name]?.loop ? this._uniform([2, 4]) : null })];
   }
 
-  /** Fly up and land on top of a nearby window. */
-  _b_perch() {
-    const near = this.surfaces.filter((s) => Math.abs((s.left + s.right) / 2 - this.x) < 900 && s.top < this.y - 60);
+  /** Fly up and land on top of a nearby window, or on `only` if given. */
+  _b_perch(only) {
+    const near = only ? [only] : this.surfaces.filter((s) => Math.abs((s.left + s.right) / 2 - this.x) < 900 && s.top < this.y - 60);
     if (!near.length) return [step('look_up')];
     const s = this._choice(near);
-    const tx = Math.min(Math.max(this.x, s.left + 40 * this.px), s.right - 40 * this.px);
+    const tx = s.right - s.left < 80 * this.px ? (s.left + s.right) / 2 : Math.min(Math.max(this.x, s.left + 40 * this.px), s.right - 40 * this.px);
     const face = tx >= this.x ? 1 : -1;
     return [...(face !== this.facing ? [step('look_back'), act(flip)] : []), step('look_up'),
-      step('takeoff', { fn: airborne }),
+      step('takeoff', { fn: (b) => { airborne(b); b.surfaceId = null; } }),        // he lets go of any window he stood on
       step('fly', { until: true, motion: 'flyTo', data: { id: s.id, tx, ty: s.top - C.DESCEND_FROM * this.px } }),
       step('hover', { dur: 0.6 }),
       step('descend', { motion: 'descend', fn: (b) => { if (b.surfaces.some((x) => x.id === s.id)) { b.surfaceId = s.id; b.emit('perch'); } } }),

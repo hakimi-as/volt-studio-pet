@@ -14,6 +14,8 @@ const { Arcade } = require('./arcade/host');
 const { computeSurfaces } = require('./world');
 const { encodeGif } = require('./gif');
 const winapi = require('./winapi');
+const breakwater = require('./breakwater');
+const Dock = require('./dock');
 const { createLanternwatch } = require('./lanternwatch/adapter');
 
 const ROOT = path.join(__dirname, '..');
@@ -132,6 +134,9 @@ function senseWorld() {
     return { id: w.id, left: r.x, top: r.y, right: r.x + r.width, bottom: r.y + r.height };
   });
   world.surfaces = computeSurfaces(world.windows, areas);
+  const spots = dock.perch ? Dock.shoulders(dock.geometry, (x, y) => screen.screenToDipPoint({ x, y })) : [];
+  world.windows.push(...spots); world.surfaces.push(...spots);
+  if (dock.ack !== dock.geometry?.revision && spots.length) { dock.ack = dock.geometry.revision; dock.link.send('geometry.ack', { revision: dock.ack, perches: spots.length }); }
 }
 function senseAll() { senseWorld(); if (fx && (fx.active || fx.wins.size)) fx.sync(world.surfaces); }   // also closes finished effects
 
@@ -158,6 +163,36 @@ function checkAway() {
   else if (away && idle < 3) { away = false; companions().forEach((c) => c.brain.welcomeBack()); }
 }
 
+// -------------------------------------------------------------------- the Breakwater dock, when it runs
+// It offers two shoulders to stand on and names a few moments. He decides; none of it wakes him or breaks into anything.
+const dock = { link: null, geometry: null, ack: -1, perch: true, effects: true, sleep: false, told: '', yieldAt: 0, react: Dock.moments() };
+const dockFocus = (on) => { if (on === dock.sleep) return; dock.sleep = on; companions().forEach((c) => { c.brain.focus = on || !!focusUntil; }); };
+function dockHeard(m) {
+  if (m.type === 'dock.geometry') { dock.geometry = m; return; }
+  if (m.type === 'dock.event') {
+    const act = dock.effects && !dock.sleep && prefs().effects !== 'off' && availableStunt() && !mainC.script && !mainC.brain.sleeping && !wish ? dock.react(m.event, Date.now()) : null;
+    if (act) mainC.brain.perform(act);
+    return;
+  }
+  if (m.type !== 'scene.request') return;
+  let result = 'unavailable';
+  if (m.toggle === true) { if (!fullscreenHidden && !arcade?.playing) { toggleHidden(); result = 'accepted'; } }
+  else if (typeof m.profile === 'string') { dock.effects = m.effects !== false; dock.perch = m.perch !== false; dockFocus(m.sleep === true); result = availableStunt() ? 'accepted' : 'partial'; }
+  dock.link.send('scene.reply', { corr: String(m.corr).slice(0, 64), result }); dockTell();
+}
+function dockTell(fresh) {
+  if (!dock.link?.live || !mainC) return;
+  const b = mainC.brain, now = { visible: !mainC.hidden, state: mainC.hidden ? 'hidden' : b.sleeping ? 'sleeping' : !availableStunt() || mainC.script ? 'busy' : Dock.onDock(b.surfaceId) ? 'perched' : 'available', monitor: String(mainC.displayFor(b.x, b.y).id) }, key = JSON.stringify(now);
+  if (fresh || key !== dock.told) { dock.told = key; dock.link.send('pet.state', now); }
+}
+function dockYield() {
+  for (const c of companions()) {
+    const to = Dock.onDock(c.brain.surfaceId) && Date.now() > dock.yieldAt ? Dock.yieldTo(c.brain.surfaceId, world.surfaces.filter((s) => Dock.onDock(s.id)), world.cursor) : undefined;
+    if (to !== undefined && c.brain.giveWay(to)) dock.yieldAt = Date.now() + 8000;
+  }
+}
+function dockGone() { Object.assign(dock, { geometry: null, ack: -1, perch: true, effects: true }); dockFocus(false); }
+
 // -------------------------------------------------------------------- loop
 function tick() {
   const now = process.hrtime.bigint();
@@ -166,11 +201,12 @@ function tick() {
   if (!mainC || paused) return;
   world.cursor = screen.getCursorScreenPoint();
   worldAcc += dt; slowAcc += dt;
-  if (worldAcc >= 0.4) { worldAcc = 0; senseAll(); }
+  if (worldAcc >= 0.4) { worldAcc = 0; senseAll(); dockYield(); }
   if (slowAcc >= 1) {
     slowAcc = 0;
     checkFullscreen();
     checkAway();
+    dockTell();
     if (focusUntil && Date.now() >= focusUntil) endFocus(true);
     for (const c of companions()) {                                  // mood drifts gently back to neutral
       const m = c.brain.mood, n = C.MOOD.neutral, step = C.MOOD.driftPerMin / 60;
@@ -452,6 +488,7 @@ function setPaused(on) {
   paused = on;
   if (on) { arcade?.pause(); stuntNext = null; if (stunt) mainC.endScript('pause'); lw?.cancelAll('pause'); stopPowers(); }
   companions().forEach((c) => { c.brain.paused = on; });
+  dockTell();
   lastTick = process.hrtime.bigint();
   refreshMenus();
 }
@@ -559,7 +596,7 @@ function startFocus() {
 }
 function endFocus(done) {
   focusUntil = 0;
-  companions().forEach((c) => { c.brain.focus = false; });
+  companions().forEach((c) => { c.brain.focus = dock.sleep; });
   if (done) { mainC.brain.perform(['celebrate']); notify('Focus session complete!'); }
   refreshMenus();
 }
@@ -949,7 +986,7 @@ function quit() {
   if (quitting) return;
   quitting = true;
   save();
-  clearInterval(breakTimer); dlWatcher?.close();
+  clearInterval(breakTimer); dlWatcher?.close(); dock.link?.close();
   lw?.destroy(); arcade?.destroy(); fx?.destroy(); globalShortcut.unregisterAll();
   tray?.destroy(); tray = null;
   wardrobe?.destroy();
@@ -1024,6 +1061,7 @@ app.whenReady().then(() => {
   powerMonitor.on('on-battery', () => mainC.brain.perform(['look_up', 'confused']));
   powerMonitor.on('resume', () => { lastTick = process.hrtime.bigint(); mainC.brain.perform(['wake_up', 'shake']); });
 
+  if (!SMOKE) dock.link = breakwater.connect({ source: 'volt', hello: () => dockTell(true), message: dockHeard, closed: dockGone });
   setInterval(tick, C.TICK_MS);
   setInterval(keepOnTop, 400);
   setInterval(save, 60_000);

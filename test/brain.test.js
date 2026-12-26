@@ -274,3 +274,14 @@ test('wall climb: sometimes clings and climbs back down to the floor', () => {
   }
   assert.ok(down, 'some seed climbs down');
 });
+
+test('a narrow perch (the dock): he lands on its middle, flies across when asked, and climbs down when there is nowhere else', () => {
+  const b = brain(), a = { id: 'breakwater:0', left: 498, right: 502, top: 830 }, c = { id: 'breakwater:1', left: 1098, right: 1102, top: 830 };
+  b.surfaces = [a, c];
+  const at = () => { const s = b.surfaces.find((x) => x.id === b.surfaceId); return s ? { left: 500 + (s === c ? 600 : 0), right: 500 + (s === c ? 600 : 0), top: 50, floor: 830 } : B; };
+  const go = (done) => { let i = 0; while (!done() && i++ < 60 * 40) b.update(1 / 60, at()); return done(); };
+  assert.strictEqual(b.giveWay(c), false);
+  b._interrupt(b._b_perch(a)); assert.ok(go(() => b.surfaceId === a.id && b.mode === 'ground')); assert.ok(Math.abs(b.x - 500) < 1 && Math.abs(b.y - 830) < 1, `${b.x} ${b.y}`);
+  assert.ok(b.giveWay(c)); assert.ok(go(() => b.surfaceId === c.id && b.mode === 'ground')); assert.ok(Math.abs(b.x - 1100) < 1, `${b.x}`);
+  assert.ok(b.giveWay(null)); assert.ok(go(() => b.surfaceId === null && b.mode === 'ground' && b.y === B.floor), `${b.mode} ${b.surfaceId} ${b.y}`);
+});
